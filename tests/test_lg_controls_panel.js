@@ -63,7 +63,9 @@ assert(/HDMI_\(\\d\+\)\$/.test(webos) && /externalinput/.test(webos), 'webos.js 
 
 // the panel's LG tiles: Wi-Fi and AirPlay with or without the bridge, the rest with it
 const items = app.slice(app.indexOf('function lgItems('), app.indexOf('function lgInputs('));
-assert(/lgOpen\("com\.webos\.app\.homeconnect"\)/.test(items), 'AirPlay opens Home Dashboard');
+assert(/if \(!lgOpen\("lg:airplay"\)\) lgOpen\("com\.webos\.app\.homeconnect"\)/.test(items), 'AirPlay settings, else Home Dashboard');
+assert(/"lg:airplay": \{ luna: "luna:\/\/airplay\.service\/showAirplayPage", fallback: "com\.webos\.app\.homeconnect" \}/.test(webos),
+  'webos.js asks LG\'s AirPlay service for its settings page, Home Dashboard if it says no');
 assert(/if \(lgControls\(\)\) \{[\s\S]*lg_picture[\s\S]*lg_sound[\s\S]*lg_soundout[\s\S]*\}\s*if \(lgPages\(\)\)/.test(items));
 assert(/"lg:wifi": \{ id: "com\.palm\.app\.settings", params: \{ target: "network" \} \}/.test(webos));
 assert(/lgPages: true/.test(webos) && /lgControls: !!BRIDGE/.test(webos));

@@ -298,7 +298,7 @@ next to couch-tv's (sleep timer, screen off, soundscape, Do not disturb, the loo
 | Sound mode | A list of LG's sound modes (AI Sound Pro, Standard, Cinema, Clear Voice, Sports, Music, Game) |
 | Sound out | TV speakers, optical, HDMI ARC, Bluetooth or wired headphones. The one on now is ticked, and shows under the tile |
 | Wi-Fi | The network the TV is on, under the tile and as a list in the panel: its name, whether the internet works, the TV's address and the band. Its last row, Network settings, opens LG's own Connection settings to change the network |
-| AirPlay | LG's Home Dashboard, where AirPlay and HomeKit are set up. The AirPlay itself starts from the iPhone or Mac |
+| AirPlay | LG's AirPlay & HomeKit settings (on or off, the code an iPhone asks for, HomeKit). The AirPlay itself starts from the iPhone or Mac |
 
 Back from a list returns to the panel's tiles; Back again closes it. The Controls button is on by default on an
 LG; Home settings, Quick buttons, turns it on or off and moves it.
@@ -318,14 +318,16 @@ How it is done, because LG documents none of it:
   (`com.palm.app.settings`, `{"target": "network"}`): LG's Wi-Fi page has no address of its own, and pressing
   the remote's keys the rest of the way was tried and landed on the wrong page, because Settings remembers
   where it was.
-- **AirPlay:** LG's own AirPlay app is only the black screen an iPhone casts to, so it opens Home Dashboard
-  instead.
+- **AirPlay:** LG's own AirPlay app (`airplay`) has no screens of its own: it shows Apple's page that LG's AirPlay
+  service hands it with a one-time code, so opened by itself it is only the black screen an iPhone casts to.
+  The settings come from asking the service, `luna://airplay.service/showAirplayPage` (open to any app). Where
+  the TV says no, the tile opens Home Dashboard, where AirPlay is one press away.
 - **Screen Share** is not there: on the CX LG's Screen Share app closes as soon as it opens. Phones and
   laptops can mirror to the TV without it.
 
 Seen on a real LG OLED65CX (webOS 5), each call made from the bridge's computer and watched on the TV:
 - Vivid and Filmmaker Mode, Standard and Cinema sound, TV speakers and optical.
-- Connection settings and Home Dashboard.
+- Connection settings, and AirPlay & HomeKit settings through `showAirplayPage`.
 - The inputs list, with the Apple TV on HDMI 2, and switching to it from the panel.
 - The Wi-Fi status the TV gives an app (the network's name, the internet, the address, channel 149).
 

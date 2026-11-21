@@ -96,9 +96,12 @@
     }
   });
   // LG apps and pages the Controls panel opens (app.js lgItems): network settings are Settings on Connection
-  // (LG's Wi-Fi page itself has no address an app can open), AirPlay is Home Dashboard (LG's own AirPlay app
-  // is only a black screen)
+  // (LG's Wi-Fi page itself has no address an app can open). AirPlay & HomeKit settings come from LG's AirPlay
+  // service (showAirplayPage, open to any app; seen on an OLED65CX, webOS 5): its own app shows Apple's page
+  // with a one-time code, and opened by itself it is only the black screen a phone casts to. If the service
+  // says no, Home Dashboard, where AirPlay is one press away.
   var LG_PAGES = { "lg:wifi": { id: "com.palm.app.settings", params: { target: "network" } },
+    "lg:airplay": { luna: "luna://airplay.service/showAirplayPage", fallback: "com.webos.app.homeconnect" },
     "com.webos.app.homeconnect": { id: "com.webos.app.homeconnect" } };
   send("log", "apps on this TV: " + lgApps.length + ", shown: " + shown.map(function (a) { return a.label; }).join(", "));
 
@@ -113,6 +116,14 @@
 
   function launch(pkg) {
     var page = LG_PAGES[pkg];
+    if (page && page.luna) {
+      luna(page.luna, {}, function (r) {
+        if (r && r.returnValue) { send("log", "opened " + page.luna); return; }
+        send("log", page.luna + ": " + (r ? r.errorText || r.errorCode : "no answer") + ", opening " + page.fallback);
+        launch(page.fallback);
+      });
+      return true;
+    }
     if (page) {
       luna("luna://com.webos.applicationManager/launch", page.params ? { id: page.id, params: page.params } : { id: page.id }, function (r) {
         if (r && r.returnValue) send("log", "opened " + page.id);

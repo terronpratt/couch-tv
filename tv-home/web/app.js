@@ -2938,8 +2938,8 @@
     if (lgPages()) {
       items.push({ id: "lg_wifi", ic: ICONS.network, ti: t("lg_wifi"), sub: lgWifiState ? lgWifiState.ssid || (lgWifiState.wired ? t("lg_wired") : t("lg_wifi_off")) : "",
         act: lgWifiStatusOn() ? lgWifiList : ccClose(lgWifi) });
-      // LG keeps AirPlay and HomeKit in Home Dashboard; its own AirPlay app is only the black screen a phone casts to
-      items.push({ id: "lg_airplay", ic: ICONS.airplay, ti: t("lg_airplay"), act: ccClose(function () { lgOpen("com.webos.app.homeconnect"); }) });
+      // AirPlay & HomeKit settings, from LG's AirPlay service (webos.js); Home Dashboard where that cannot open them
+      items.push({ id: "lg_airplay", ic: ICONS.airplay, ti: t("lg_airplay"), act: ccClose(function () { if (!lgOpen("lg:airplay")) lgOpen("com.webos.app.homeconnect"); }) });
     }
     return items;
   }
@@ -3018,7 +3018,10 @@
   function lgOpen(id) {
     var done = false;
     try { done = !!(TV && TV.launch && TV.launch(id)); } catch (e) {}
-    if (!done && !OFFLINE && /\./.test(id)) api("POST", "/api/launch", { app: id }).catch(function (e) { status(tBridge(e.key, e.vars, e.message)); });
+    if (done) return true;
+    if (OFFLINE || !/\./.test(id)) return false;
+    api("POST", "/api/launch", { app: id }).catch(function (e) { status(tBridge(e.key, e.vars, e.message)); });
+    return true;
   }
 
   // The TV's Bluetooth or network settings: native launcher bridge when available, else on-TV server.
