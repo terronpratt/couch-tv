@@ -645,6 +645,20 @@ one card per show (its latest episode), newest first, at most 10, nothing older 
      "source": "bridge", "video_id": "dQw4w9WgXcQ"}]}
   ```
 
+### `GET /api/popups` and `POST /api/popups`
+Do Not Disturb for an LG's own pop-ups over other apps (`POST /api/say/message`, docs/LG.md). The TV
+home's Controls panel uses it.
+```json
+{"minutes": 120}
+```
+Holds pop-ups for that many minutes, 1 to 600; `0` lets them through again. Kept in memory, so a bridge
+restart lets them through too. Both answer:
+```json
+{"ok": true, "supported": true, "paused_until": "2030-01-01T22:30:00+11:00"}
+```
+`supported` is false for a TV with no pop-ups (not an LG, or `"popups": false`), and the POST then answers 400.
+While paused, `/api/say/message` answers `"popup": "paused"`.
+
 ### `POST /api/sleep` and `GET /api/sleep`
 Sleep timer, kept on the bridge so it still fires when the phone locks.
 ```json

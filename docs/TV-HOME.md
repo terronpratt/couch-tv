@@ -163,12 +163,26 @@ Every setting and the full list of limits: [CONFIG.md](CONFIG.md#kids-mode).
 ## Home settings
 
 No computer and no `config.json` needed for the everyday settings. Press down to the dock and pick
-the gear, **Settings** (just before More apps). OK opens a small menu:
+the gear, **Settings** (just before More apps). OK opens the **Controls** panel: a grid of controls
+that act straight away, with two buttons along the bottom:
 
 - **Home settings** is couch-tv's own list.
-- **TV settings** is Android's own (Wi-Fi, picture, sound).
+- **TV settings** is the TV's own (Wi-Fi, picture, sound).
 
-The remote's own gear or Settings button opens the same menu
+The controls show only where this TV can do them, whether or not their quick button is on:
+
+- **Sleep timer**: each press goes 15, 30, 60, 90 minutes, then off, and the tile says how long is left.
+- **Screen off**: the picture goes dark while sound and the sleep timer carry on. Any key brings it back.
+- **Soundscape**: each press plays the next sound (rain, fireplace, ocean, brown noise), then off.
+- **Do not disturb** (an LG with the bridge): holds the pop-ups over other apps for two hours
+  ([LG.md, Pop-ups over other apps](LG.md#pop-ups-over-other-apps)). Press again to let them through.
+  Messages still show on couch-tv's home.
+- **Input**, **Picture mode**, **the look**, **Network** and **Bluetooth** (where the TV can open those
+  screens), **Headphones**, **Screensaver** and LG's **Extend** do what their quick buttons do.
+
+Sleep timer, Soundscape and Do not disturb change in place, so you can press them again; the others close
+the panel. The arrows move around the grid and down to the two buttons, Back closes it, and on an LG the
+Magic Remote's pointer picks a tile too. The remote's own gear or Settings button opens the same panel
 ([REMOTES.md](REMOTES.md#the-gear-button)).
 
 ![Home settings on the TV](screens/home-settings.jpg)

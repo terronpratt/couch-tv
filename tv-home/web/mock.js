@@ -375,6 +375,7 @@
 
   var sleepEnds = /[?&]sleep\b/.test(q) ? new Date(Date.now() + 42 * 60000).toISOString() : null;
   var picture = "calibrated";
+  var popupsUntil = null;
   // pretend songs for ?music= (made up, with the scenes as covers)
   var SONGS = [["Golden Hour Drive", "The Weekend Shifts", "scene-golden"], ["Low Tide", "Saltwater Radio", "scene-water"],
                ["Fog Lights", "Northern Rivers Club", "scene-fog"]];
@@ -482,6 +483,12 @@
         }
         if (path.indexOf("/api/bluetooth-audio") === 0) {
           return resolve({ ok: true, supported: true });
+        }
+        // Do Not Disturb for an LG's pop-ups (bridge/lg.py): ?popups=1 stands in an LG
+        if (path.indexOf("/api/popups") === 0) {
+          if (!arg("popups")) return resolve({ ok: true, supported: false, paused_until: null });
+          if (method === "POST") popupsUntil = body.minutes ? new Date(Date.now() + body.minutes * 60000).toISOString() : null;
+          return resolve({ ok: true, supported: true, paused_until: popupsUntil });
         }
         if (path.indexOf("/api/screens/open") === 0) return resolve({ ok: true, note: "" });
         if (path.indexOf("/api/screens") === 0) return resolve({ ok: true, screens: screens });

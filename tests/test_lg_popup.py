@@ -86,6 +86,22 @@ class Popup(unittest.TestCase):
             t._request = request
             self.assertEqual(run(t.popup("hi")), "failed")
 
+    def test_do_not_disturb_holds_them_and_runs_out(self):
+        t = tv()
+        self.assertFalse(t.popups_paused())
+        t.pause_popups(60)
+        self.assertTrue(t.popups_paused())
+        self.assertEqual(run(t.popup("hi")), "paused")
+        self.assertEqual(t.sent, [])
+        t.popups_paused_until = 1.0   # it ran out
+        self.assertFalse(t.popups_paused())
+        self.assertEqual(run(t.popup("hi")), "sent")
+        t.pause_popups(60)
+        t.pause_popups(0)   # switched off again
+        self.assertEqual(run(t.popup("hi")), "sent")
+        t.pause_popups(10 ** 6)   # never longer than the most
+        self.assertLessEqual(t.popups_paused_until - __import__("time").time(), lg.LGTV.MAX_PAUSE_MINUTES * 60 + 1)
+
     def test_empty_text(self):
         self.assertEqual(run(tv().popup("  \n ")), "failed")
 

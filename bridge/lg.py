@@ -183,6 +183,7 @@ class LGTV:
         self.back_to_couch_inputs = cfg.get("back_to_couch_inputs", False) is True
         # false: no LG pop-ups over other apps (messages from /api/say/message stay on couch-tv's home)
         self.popups = cfg.get("popups", True) is not False
+        self.popups_paused_until = 0.0   # Do Not Disturb (the home's Controls panel): no pop-ups until then
         # {"2": "<tv id>"}: HDMI 2 opened from couch-tv, LG's home or LG's input screen wakes that device
         # on this bridge (an Apple TV), for a TV with SIMPLINK's Auto Power Sync off
         self.wake_on_input = _wake_map(cfg.get("wake_on_input"))
@@ -1140,6 +1141,22 @@ class LGTV:
             return None
         return self.visible == self.app_id
 
+    MAX_PAUSE_MINUTES = 600
+
+    def popups_paused(self):
+        """Do Not Disturb: True while pop-ups are held (it always runs out by itself)."""
+        if self.popups_paused_until and time.time() >= self.popups_paused_until:
+            self.popups_paused_until = 0.0
+        return self.popups_paused_until > 0
+
+    def pause_popups(self, minutes):
+        """Hold pop-ups for `minutes` (0 lets them through again, at most MAX_PAUSE_MINUTES). Kept in memory
+        only: a bridge restart lets them through again, as running out does. Returns when it ends (epoch
+        seconds), 0 for not paused."""
+        minutes = max(0.0, min(float(self.MAX_PAUSE_MINUTES), float(minutes)))
+        self.popups_paused_until = time.time() + minutes * 60 if minutes > 0 else 0.0
+        return self.popups_paused_until
+
     async def popup(self, text, even_over_home=False):
         """LG's own small pop-up at the edge of the screen, over Netflix, an HDMI input or anything else
         (ssap://system.notifications/createToast, allowed by WRITE_NOTIFICATION_TOAST at pairing).
@@ -1150,11 +1167,14 @@ class LGTV:
           "sent"      the TV took it
           "home"      couch-tv is in front, and the home shows the message itself (even_over_home sends it anyway)
           "off"       "popups": false on this TV in config.json
+          "paused"    Do Not Disturb is on (pause_popups), until it runs out or is switched off
           "tv_off"    the TV is off, or the bridge has no remote connection to it right now
           "failed"    the TV said no or did not answer
         """
         if not self.popups:
             return "off"
+        if self.popups_paused():
+            return "paused"
         if not self.registered or self.is_on is not True:
             return "tv_off"
         if not even_over_home and self.couch_in_front() is True:

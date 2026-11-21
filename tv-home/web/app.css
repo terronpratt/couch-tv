@@ -575,6 +575,41 @@ html.still .tile.focus .face, html.still .tile.focus .face::after { animation: n
 .grow.focus i { background: rgba(0, 0, 0, 0.07); }
 .grow.focus small { color: rgba(0, 0, 0, 0.6); }
 
+/* the gear tile's menu as the Controls panel (#200): a header, four tiles to a row, then Home settings and
+   TV settings along the bottom. Margins, not gap: older TV engines (webOS 4 and 5) have no flex gap. */
+.gear-pop.cc { width: 56rem; max-width: 56rem; padding: 1.25rem 1.25rem 1rem; }
+.cc-h { display: flex; align-items: center; padding: 0.25rem 0.5rem 1rem; color: #fff; }
+.cc-h i { display: flex; margin-right: 0.875rem; }
+html[dir="rtl"] .cc-h i { margin-right: 0; margin-left: 0.875rem; }
+.cc-h svg { width: 2rem; height: 2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cc-h b { font-size: 1.75rem; line-height: 2.25rem; font-weight: 640; }
+.cc-grid, .cc-foot { display: flex; flex-wrap: wrap; margin: -0.375rem; }
+.cc-foot { margin-top: 0.875rem; }
+.cc-i { color: rgba(255, 255, 255, 0.92); transition: transform 200ms var(--ease), background 200ms var(--ease); }
+.cc-i svg { width: 2rem; height: 2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cc-i b { display: block; font-size: 1.3125rem; line-height: 1.75rem; font-weight: 620; }
+.cc-i small { display: block; font-size: 1.0625rem; line-height: 1.375rem; color: rgba(255, 255, 255, 0.62); }
+.cc-t {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; width: calc(25% - 0.75rem); min-height: 10rem;
+  margin: 0.375rem; padding: 1rem 0.75rem; box-sizing: border-box; border-radius: 1.5rem; background: rgba(255, 255, 255, 0.08); text-align: center;
+}
+.cc-t i { display: flex; align-items: center; justify-content: center; width: 4rem; height: 4rem; margin-bottom: 0.75rem; border-radius: 50%; background: rgba(255, 255, 255, 0.12); }
+.cc-t span { max-width: 100%; overflow: hidden; }
+/* a long name (OLED Cinema look, a picture mode) takes a second line rather than being cut */
+.cc-t b { max-height: 3.5rem; overflow: hidden; }
+/* on (a timer running, a soundscape playing, Do Not Disturb): the icon's circle fills */
+.cc-t.on i { background: #fff; color: #111; }
+.cc-f {
+  display: flex; flex: 1 1 0; align-items: center; margin: 0.375rem; padding: 0.75rem 1.25rem 0.75rem 0.75rem;
+  border-radius: 1.25rem; background: rgba(255, 255, 255, 0.08);
+}
+.cc-f i { display: flex; flex: none; align-items: center; justify-content: center; width: 3rem; height: 3rem; margin-right: 1rem; border-radius: 0.875rem; background: rgba(255, 255, 255, 0.12); }
+html[dir="rtl"] .cc-f i { margin-right: 0; margin-left: 1rem; }
+.cc-i.focus { background: #fff; color: #111; transform: scale(1.04); box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.35); }
+.cc-i.focus i { background: rgba(0, 0, 0, 0.07); }
+.cc-t.on.focus i { background: #111; color: #fff; }
+.cc-i.focus small { color: rgba(0, 0, 0, 0.6); }
+
 /* ================= Home settings: a tvOS style list, sections left, rows right ================= */
 /* top/right/bottom/left rather than inset: WebViews before Chrome 87 (still on many Android 9 TVs)
    skip inset, and the list was drawn below the screen where nobody could see it (#26). */
@@ -666,7 +701,7 @@ html.still .tile.focus .face, html.still .tile.focus .face::after { animation: n
 .set-msg { flex: none; min-height: 2rem; margin: 1.5rem 0 0 1.75rem; font-size: 1.4375rem; line-height: 2rem; font-weight: 550; color: #8fd3ff; }
 .set-hint { flex: none; margin: 0.25rem 0 0 1.75rem; font-size: 1.25rem; line-height: 1.75rem; color: rgba(255, 255, 255, 0.5); }
 @media (prefers-reduced-motion: reduce) {
-  .srow, .ssec, .grow { transition: none; }
+  .srow, .ssec, .grow, .cc-i { transition: none; }
   .srow.lifted { animation: none; }
   .set-rows { scroll-behavior: auto; }
 }
@@ -1039,12 +1074,12 @@ html.still .tile.focus .face, html.still .tile.focus .face::after { animation: n
   box-shadow: inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.2), inset 0 0.125rem 0.0625rem -0.0625rem rgba(255, 255, 255, 0.55), 0 1.5rem 3.75rem rgba(0, 0, 0, 0.4);
   -webkit-backdrop-filter: blur(1.75rem) saturate(170%); backdrop-filter: blur(1.75rem) saturate(170%);
 }
-.glass .srow:not(.k-info), .glass .ssec, .glass .grow { box-shadow: inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.08); }
-.glass .srow.focus, .glass .ssec.focus, .glass .grow.focus, .glass .sleep-menu .opt.focus {
+.glass .srow:not(.k-info), .glass .ssec, .glass .grow, .glass .cc-i { box-shadow: inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.08); }
+.glass .srow.focus, .glass .ssec.focus, .glass .grow.focus, .glass .cc-i.focus, .glass .sleep-menu .opt.focus {
   background: rgba(255, 255, 255, 0.92); transform: translateY(-0.125rem) scale(1.01);
   box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, 1), 0 0.75rem 1.75rem rgba(0, 0, 0, 0.3);
 }
-.glass .srow, .glass .ssec, .glass .grow { transition: transform 260ms var(--ease), background 260ms var(--ease), box-shadow 260ms var(--ease); }
+.glass .srow, .glass .ssec, .glass .grow, .glass .cc-i { transition: transform 260ms var(--ease), background 260ms var(--ease), box-shadow 260ms var(--ease); }
 /* calmer focus on the dock and the Keep watching cards: a lift and a deeper shadow, a thinner ring */
 .glass.theme-night .app.focus { transform: scale(1.1) translateY(-0.5rem); }
 .glass.theme-night .app.focus .face { box-shadow: 0 0 0 0.1875rem #fff, 0 1.5rem 3rem rgba(0, 0, 0, 0.45); }
@@ -1061,8 +1096,8 @@ html.still .tile.focus .face, html.still .tile.focus .face::after { animation: n
 }
 @media (prefers-reduced-motion: reduce) {
   .glass .settings.on .set-side, .glass .settings.on .set-main, .glass .gear-pop.on, .glass .app-pop.on, .glass .sleep-menu.on { animation: none; }
-  .glass .srow, .glass .ssec, .glass .grow, .nb, .sleep-menu .opt { transition: none; }
-  .glass .srow.focus, .glass .ssec.focus, .glass .grow.focus, .nb.focus, .glass .ncard.focus, .glass.theme-night .app.focus { transform: none; }
+  .glass .srow, .glass .ssec, .glass .grow, .glass .cc-i, .cc-i, .nb, .sleep-menu .opt { transition: none; }
+  .glass .srow.focus, .glass .ssec.focus, .glass .grow.focus, .glass .cc-i.focus, .cc-i.focus, .nb.focus, .glass .ncard.focus, .glass.theme-night .app.focus { transform: none; }
 }
 
 /* Night: Now playing is the first card of the Keep watching row (no scene's clock reaches the row);

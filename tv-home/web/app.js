@@ -364,6 +364,7 @@
     pause: '<svg viewBox="0 0 24 24" class="solid"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>',
     note: '<svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
     updown: '<svg viewBox="0 0 24 24"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></svg>',
+    bell_off: '<svg viewBox="0 0 24 24"><path d="M8.6 4.4A6 6 0 0 1 18 9.5c0 3.2.8 5.2 1.6 6.5M6.2 7.6C6 8.2 6 8.8 6 9.5c0 4-1.3 6.2-2 7.5h12.5M10 20.5a2.2 2.2 0 0 0 4 0M3 3l18 18"/></svg>',
     sliders: '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
     expand: '<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
     launch: '<svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>',
@@ -2648,6 +2649,10 @@
   }
   function setSleep(minutes) {
     closeMenu();
+    applySleep(minutes);
+  }
+  // also from the Controls panel, which stays open
+  function applySleep(minutes) {
     if (OFFLINE && TV && TV.setSleepTimer) {   // no bridge: the launcher keeps the timer itself; with one, the bridge does
       try { TV.setSleepTimer(minutes); } catch (e) {}
     }
@@ -4182,7 +4187,7 @@
     if (document.documentElement.dir === "rtl") dx = -dx;
     if (zone === "settings") { setMove(dx, dy); return; }
     if (zone === "smart") { window.smartHome.move(dx, dy); return; }
-    if (zone === "gear") { if (dy) { gi = Math.max(0, Math.min(gearItems().length - 1, gi + dy)); renderGear(); } return; }
+    if (zone === "gear") { gearMove(dx, dy); return; }
     if (zone === "appmenu") { if (dy) { amI = Math.max(0, Math.min(amItems.length - 1, amI + dy)); renderAppMenu(); } return; }
     if (zone === "shelfmenu") { if (dy) { smI = Math.max(0, Math.min(smItems.length - 1, smI + dy)); renderShelfMenu(); } return; }
     if (zone === "updask") { if (dy) { ai = Math.max(0, Math.min(1, ai + dy)); renderAsk(); } return; }
@@ -4392,7 +4397,7 @@
       renderSettings();
       return;
     }
-    if (zone === "gear") { if (dy) { gi = wrapIndex(gearItems().length, dy); renderGear(); } return; }
+    if (zone === "gear") { if (dy) wrapGear(dy); return; }
     if (zone === "appmenu") { if (dy) { amI = wrapIndex(amItems.length, dy); renderAppMenu(); } return; }
     if (zone === "shelfmenu") { if (dy) { smI = wrapIndex(smItems.length, dy); renderShelfMenu(); } return; }
     if (zone === "updask") { if (dy) { ai = wrapIndex(2, dy); renderAsk(); } return; }
@@ -4635,26 +4640,129 @@
   function openSmart() { zone = "smart"; clearFocus(); window.smartHome.open(); }
   function closeSmart() { window.smartHome.close(); zone = "grid"; }
 
-  // ---------------- the gear tile's menu: Home settings, the TV's own settings, and quick controls ----------------
-  var gi = 0;
-  // Home settings and TV settings always; then, where the TV or the on-TV app can do it (#200), Wi-Fi,
-  // Bluetooth and Screen off. They open the same screens and do the same thing as their quick buttons,
-  // so the Settings key reaches them even when the quick row is off. Nothing is toggled from here:
-  // Android keeps Wi-Fi, Bluetooth and brightness to the system screens on Android TV 10 and newer.
+  // ---------------- the gear tile's menu: the Controls panel (#200) ----------------
+  // The gear tile and the remote's Settings key open it: a grid of controls that act on the spot, then
+  // Home settings and TV settings along the bottom. Only what this TV can do shows, whether or not its
+  // quick button is on, so the controls are one press away even with the quick row off. Sleep timer,
+  // soundscape and Do Not Disturb change in place (the panel stays open); the others close it and open
+  // their screen. Android keeps Wi-Fi and Bluetooth to its own screens on Android TV 10 and newer, so those
+  // two open them rather than switching anything.
+  var gi = 0, CC_COLS = 4;
+  // Do Not Disturb holds an LG's pop-ups over other apps (bridge/lg.py popup), read from the bridge each
+  // time the panel opens: {supported, until (ms or null), busy}
+  var dnd = { supported: false, until: null, busy: false }, DND_MINUTES = 120;
+  function ccTime(ms) {
+    var d = new Date(ms), h = d.getHours(), m = d.getMinutes(), mm = (m < 10 ? "0" : "") + m;
+    return CLOCK24 ? (h < 10 ? "0" : "") + h + ":" + mm : (h % 12 || 12) + ":" + mm + " " + t(h < 12 ? "am" : "pm");
+  }
+  function dndOn() { return !!(dnd.until && dnd.until > Date.now()); }
+  // the next sleep timer from the one running: 15, 30, 60, 90 minutes, then off
+  function nextSleep(m) {
+    if (!m) return SLEEP_CHOICES[0];
+    for (var i = 0; i < SLEEP_CHOICES.length - 1; i++) if (SLEEP_CHOICES[i] > m) return SLEEP_CHOICES[i];
+    return 0;
+  }
+  function ccClose(fn) { return function () { closeGear(); paintFocus(); fn(); }; }
   function gearItems() {
-    var items = [
-      { ic: ICONS.sliders, ti: t("gear_home"), sub: updReady() ? t("upd_gear", { v: UPD.latest, c: UPD.current || "" }) : t("gear_home_sub"), act: openSettings },
-      { ic: ICONS.gear, ti: t("gear_tv"), sub: t("gear_tv_sub"), act: openTvSettings }
-    ];
-    if (nativeSettingsScreen() || (ON_TV && !OFFLINE)) {
-      items.push({ ic: ICONS.network, ti: t("network"), sub: t("net_sub"), act: function () { closeGear(); paintFocus(); openSettingsScreen("network"); } });
-      items.push({ ic: ICONS.bluetooth, ti: t("bluetooth"), sub: t("bt_sub"), act: function () { closeGear(); paintFocus(); openSettingsScreen("bluetooth"); } });
+    var items = [], m = minutesLeft();
+    if (!OFFLINE || nativeSleep()) {
+      items.push({ id: "sleep", ic: ICONS.moon, ti: m ? t("off_in", { m: m }) : t("sleep_timer"), on: !!m,
+        act: function () { applySleep(nextSleep(minutesLeft())); renderGear(); } });
     }
-    items.push({ ic: ICONS.screen_off, ti: t("screen_off"), sub: "", act: function () { closeGear(); paintFocus(); toggleScreenOff(true); } });
+    items.push({ id: "screen_off", ic: ICONS.screen_off, ti: t("screen_off"), act: ccClose(function () { toggleScreenOff(true); }) });
+    if (window.Soundscape) {
+      var cur = window.Soundscape.current(), playing = cur !== "off";
+      items.push({ id: "soundscape", ic: ICONS.soundscape, ti: playing ? (t("sound_" + cur) || cur) : t("soundscape"), on: playing,
+        act: function () { cycleSoundscape(); renderGear(); } });
+    }
+    if (dnd.supported) {
+      items.push({ id: "dnd", ic: ICONS.bell_off, ti: t("dnd"), sub: dndOn() ? t("dnd_until", { time: ccTime(dnd.until) }) : t("dnd_sub"), on: dndOn(),
+        act: toggleDnd });
+    }
+    if (!OFFLINE || nativeInputs() || inputList().length) {
+      items.push({ id: "input", ic: ICONS.input, ti: t("input"), act: ccClose(openInputs) });
+    }
+    if (!OFFLINE && picShown) {
+      items.push({ id: "picture", ic: ICONS.picture, ti: picLabel(), act: function () { togglePicture(); renderGear(); } });
+    }
+    items.push({ id: "look", ic: ICONS.look, ti: THEME === "night" ? t("oled_look") : THEME === "oled" ? t("classic_look") : THEME === "classic" ? t("look_loop") : t("night_look"),
+      act: toggleLook });
+    if (nativeSettingsScreen() || (ON_TV && !OFFLINE)) {
+      items.push({ id: "network", ic: ICONS.network, ti: t("network"), act: ccClose(function () { openSettingsScreen("network"); }) });
+      items.push({ id: "bluetooth", ic: ICONS.bluetooth, ti: t("bluetooth"), act: ccClose(function () { openSettingsScreen("bluetooth"); }) });
+    } else if (!OFFLINE && btShown) {
+      items.push({ id: "headphones", ic: ICONS.headphones, ti: t("headphones"), act: ccClose(openBluetoothScreen) });
+    }
+    if (nativeScreensaver()) items.push({ id: "screensaver", ic: ICONS.screensaver, ti: t("quick_screensaver"), act: ccClose(startScreensaver) });
+    if (devOn()) items.push({ id: "extend", ic: ICONS.devmode, ti: t(devBusy ? "dev_extending" : "dev_extend"), on: devBusy, act: function () { devExtend(); renderGear(); } });
+    items.push({ id: "home", foot: true, ic: ICONS.sliders, ti: t("gear_home"), sub: updReady() ? t("upd_gear", { v: UPD.latest, c: UPD.current || "" }) : "", act: openSettings });
+    items.push({ id: "tv", foot: true, ic: ICONS.gear, ti: t("gear_tv"), act: openTvSettings });
     return items;
+  }
+  // Do Not Disturb: on for two hours (it always runs out), or off again
+  function toggleDnd() {
+    if (dnd.busy) return;
+    dnd.busy = true;
+    api("POST", "/api/popups", { minutes: dndOn() ? 0 : DND_MINUTES })
+      .then(readDnd, function (e) { note(tBridge(e.key, e.vars, e.message)); })
+      .then(function () { dnd.busy = false; if (zone === "gear") renderGear(); });
+  }
+  function readDnd(j) {
+    dnd.supported = !!(j && j.supported);
+    dnd.until = j && j.paused_until ? Date.parse(j.paused_until) : null;
+  }
+  // what the panel shows is read again each time it opens (a timer set from the phone, the picture mode)
+  function refreshGear() {
+    if (OFFLINE) return;
+    var jobs = [
+      api("GET", "/api/sleep").then(function (j) { sleepEnds = j.ends ? Date.parse(j.ends) : null; }, function () {}),
+      api("GET", "/api/popups").then(readDnd, function () { dnd.supported = false; })
+    ];
+    if (!ON_TV) {
+      jobs.push(api("GET", "/api/picture").then(function (j) {
+        picShown = j.supported !== false; picMode = j.mode || null; picCanSet = !!j.can_set;
+        if (j.modes && j.modes.length) picModes = j.modes;
+      }, function () {}));
+      jobs.push(api("GET", "/api/bluetooth-audio").then(function (j) { btShown = j.supported === true; }, function () {}));
+    }
+    Promise.all(jobs).then(function () { if (zone === "gear") renderGear(); });
   }
   function openGear() {
     zone = "gear"; gi = 0;
+    renderGear();
+    refreshGear();
+  }
+  // The arrows in the panel: a grid of CC_COLS columns, then the row of two along the bottom.
+  // Returns false at an edge, so a single press there can go round (wrapGear).
+  function gearMove(dx, dy) {
+    var items = gearItems(), n = items.length, nt = 0;
+    while (nt < n && !items[nt].foot) nt++;
+    var foot = gi >= nt, before = gi;
+    if (dx) {
+      if (foot) gi = Math.max(nt, Math.min(n - 1, gi + dx));
+      else {
+        var row = Math.floor(gi / CC_COLS) * CC_COLS;
+        gi = Math.max(row, Math.min(Math.min(row + CC_COLS, nt) - 1, gi + dx));
+      }
+    } else if (dy > 0 && !foot) {
+      if (gi + CC_COLS < nt) gi += CC_COLS;   // straight down
+      else if (Math.floor(gi / CC_COLS) < Math.floor((nt - 1) / CC_COLS)) gi = nt - 1;   // a short last row
+      else if (n > nt) gi = nt + ((gi % CC_COLS) < CC_COLS / 2 || n - nt < 2 ? 0 : 1);   // to the bottom row
+    } else if (dy < 0) {
+      if (foot) {
+        if (nt) { var lastRow = Math.floor((nt - 1) / CC_COLS) * CC_COLS; gi = Math.min(nt - 1, lastRow + (gi === nt ? 0 : CC_COLS / 2)); }
+      } else if (gi >= CC_COLS) gi -= CC_COLS;
+    }
+    if (gi === before) return false;
+    renderGear();
+    return true;
+  }
+  // a single press at the top or the bottom goes round to the other end
+  function wrapGear(dy) {
+    var items = gearItems(), n = items.length, nt = 0;
+    while (nt < n && !items[nt].foot) nt++;
+    if (dy > 0 && gi >= nt) gi = 0;
+    else if (dy < 0 && gi < CC_COLS && n > nt) gi = nt;
     renderGear();
   }
   // The dock's Developer Mode tile opens LG's own Developer Mode app, where the remaining days and its
@@ -4673,11 +4781,17 @@
     var pop = $("gear-pop");
     var items = gearItems();
     if (gi >= items.length) gi = items.length - 1;
-    pop.innerHTML = items.map(function (it, i) {
-      return '<div class="grow' + (i === gi ? " focus" : "") + '" role="menuitem"><i>' + it.ic + "</i><span><b>" + esc(it.ti) +
-        "</b>" + (it.sub ? "<small>" + esc(it.sub) + "</small>" : "") + "</span></div>";
-    }).join("");
-    pop.classList.add("on");
+    var html = '<div class="cc-h"><i>' + ICONS.sliders + "</i><b>" + esc(t("cc_title")) + '</b></div><div class="cc-grid">', foot = false;
+    items.forEach(function (it, i) {
+      if (it.foot && !foot) { html += '</div><div class="cc-foot">'; foot = true; }
+      var cls = "cc-i " + (it.foot ? "cc-f" : "cc-t") + (it.on ? " on" : "") + (i === gi ? " focus" : "");
+      var role = it.on !== undefined ? ' role="menuitemcheckbox" aria-checked="' + (it.on ? "true" : "false") + '"' : ' role="menuitem"';
+      html += '<div class="' + cls + '" id="cc-' + it.id + '"' + role + "><i>" + it.ic + "</i><span><b>" + esc(it.ti) + "</b>" +
+        (it.sub ? "<small>" + esc(it.sub) + "</small>" : "") + "</span></div>";
+    });
+    pop.innerHTML = html + "</div>";
+    pop.classList.remove("ask");
+    pop.classList.add("on", "cc");
     document.documentElement.classList.add("gearing");
     // above the gear tile (wherever the focus is, so the Settings key always opens it in the same place),
     // kept inside the screen's safe area
@@ -4689,7 +4803,7 @@
     }
   }
   function closeGear() {
-    $("gear-pop").classList.remove("on");
+    $("gear-pop").classList.remove("on", "cc");
     document.documentElement.classList.remove("gearing");
     if (zone === "gear") zone = "grid";
   }
@@ -5720,6 +5834,7 @@
           esc(it[1]) + "</b><small>" + esc(it[2]) + "</small></span></div>";
       }).join("");
     pop.style.left = pop.style.top = "";
+    pop.classList.remove("cc");
     pop.classList.add("on", "ask");
     document.documentElement.classList.add("gearing");
   }
@@ -6223,7 +6338,8 @@
       return i >= 0 ? { zone: "ambient", i: i } : null;
     }
     if (zone === "menu") { i = inList(kids("sleep-menu"), el); return i >= 0 ? { zone: "menu", i: i } : null; }
-    if (zone === "gear" || zone === "updask") { i = inList(kids("gear-pop", ".grow"), el); return i >= 0 ? { zone: zone, i: i } : null; }
+    if (zone === "gear") { i = inList(kids("gear-pop", ".cc-i"), el); return i >= 0 ? { zone: "gear", i: i } : null; }
+    if (zone === "updask") { i = inList(kids("gear-pop", ".grow"), el); return i >= 0 ? { zone: zone, i: i } : null; }
     if (zone === "appmenu") { i = inList(kids("app-pop", ".grow"), el); return i >= 0 ? { zone: "appmenu", i: i } : null; }
     if (zone === "settings") {
       if (SET.typing || SET.lift) return null;

@@ -258,9 +258,11 @@ when it accepted the remote). A message sent to `POST /api/say/message` (your AI
 seconds, without stopping what is playing. While couch-tv is in front the home shows the message itself,
 so there is no pop-up.
 
-- The answer says what happened in `popup`: `sent`, `home` (couch-tv is in front), `off`, `tv_off` (the
-  TV is off, or the bridge has no connection to it right now) or `failed`. A pop-up that does not show
+- The answer says what happened in `popup`: `sent`, `home` (couch-tv is in front), `off`, `paused` (Do
+  not disturb), `tv_off` (the TV is off, or the bridge has no connection to it right now) or `failed`. A pop-up that does not show
   never fails the message.
+- **Do not disturb** in the home's Controls panel (the gear tile) holds pop-ups for two hours, or until
+  pressed again (`POST /api/popups`, bridge/API.md).
 - `"popup": false` in the message keeps it on couch-tv's home only. `"popups": false` on the TV in
   `config.json` turns pop-ups off for that TV.
 - It is plain text, no picture or link. LG decides how long it stays and how much text fits, so

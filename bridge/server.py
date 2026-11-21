@@ -2175,6 +2175,34 @@ async def h_say_message(request):
     return ok(**out)
 
 
+def _popups_state(t):
+    can = hasattr(t, "popup") and getattr(t, "popups", False)
+    until = t.popups_paused_until if can and t.popups_paused() else 0
+    return {"supported": bool(can),
+            "paused_until": datetime.fromtimestamp(until, HOME_TZ).isoformat(timespec="seconds") if until else None}
+
+
+# Do Not Disturb for an LG's pop-ups (the home's Controls panel): GET reads it, POST {"minutes": n} holds
+# them for n minutes (0 lets them through again). Messages still reach couch-tv's home either way.
+async def h_popups_get(request):
+    return ok(**_popups_state(TVS.get(_current.get())))
+
+
+async def h_popups_set(request):
+    data = await body(request)
+    t = TVS.get(_current.get())
+    if not _popups_state(t)["supported"]:
+        raise ApiError(400, "this TV has no pop-ups", key="err_popups_unsupported")
+    try:
+        minutes = float(data.get("minutes"))
+    except (TypeError, ValueError):
+        raise ApiError(400, "minutes is required (0 lets pop-ups through again)", key="err_minutes_required")
+    if not 0 <= minutes <= t.MAX_PAUSE_MINUTES:
+        raise ApiError(400, f"minutes must be 0 to {t.MAX_PAUSE_MINUTES}", key="err_minutes_range")
+    t.pause_popups(minutes)
+    return ok(**_popups_state(t))
+
+
 async def h_say_design(request):
     data = await body(request)
     # the TV fetches it and always asks "Use this design?" first: someone at the TV says yes
@@ -5168,6 +5196,8 @@ def make_app():
     r.add_get("/api/say", h_say)
     r.add_post("/api/say/message", h_say_message)
     r.add_post("/api/say/design", h_say_design)
+    r.add_get("/api/popups", h_popups_get)
+    r.add_post("/api/popups", h_popups_set)
     r.add_get("/api/tizen/next", h_tizen_next)
     r.add_post("/api/tizen/answer", h_tizen_answer)
     r.add_get("/api/webos/apps", h_webos_apps)

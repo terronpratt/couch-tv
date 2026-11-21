@@ -164,6 +164,10 @@
 
     // ---- the gear tile ----
     gear_home: "Home settings",
+    cc_title: "Controls",
+    dnd: "Do not disturb",
+    dnd_sub: "Pop-ups on",
+    dnd_until: "Until {time}",
     gear_home_sub: "Language, weather, scenes, apps and people",
     gear_tv: "TV settings",
     gear_tv_sub: "Wi-Fi, picture, sound and the rest of the TV",
@@ -987,6 +991,10 @@
 
     // ---- the gear tile ----
     gear_home: "主页设置",
+    cc_title: "控制中心",
+    dnd: "勿扰",
+    dnd_sub: "弹出通知已开启",
+    dnd_until: "至 {time}",
     gear_home_sub: "语言、天气、场景、应用和成员",
     gear_tv: "电视设置",
     gear_tv_sub: "Wi-Fi、画面、声音和其它电视设置",
@@ -1751,6 +1759,10 @@
 
     // ---- the gear tile ----
     gear_home: "Nastavení domovské obrazovky",
+    cc_title: "Ovládání",
+    dnd: "Nerušit",
+    dnd_sub: "Vyskakovací zprávy zapnuté",
+    dnd_until: "Do {time}",
     gear_home_sub: "Jazyk, počasí, scény, aplikace a lidé",
     gear_tv: "Nastavení televize",
     gear_tv_sub: "Wi-Fi, obraz, zvuk a další nastavení televize",
@@ -2216,6 +2228,10 @@
     wx_storms: "Tormentas",
 
     gear_home: "Ajustes de inicio",
+    cc_title: "Controles",
+    dnd: "No molestar",
+    dnd_sub: "Avisos activados",
+    dnd_until: "Hasta las {time}",
     gear_home_sub: "Idioma, tiempo, escenas, apps y perfiles",
     gear_tv: "Ajustes del televisor",
     gear_tv_sub: "Wifi, imagen, sonido y el resto del televisor",
@@ -2546,6 +2562,10 @@
     wx_heavy_showers: "Aguaceros fuertes",
 
     gear_home: "Configuración de inicio",
+    cc_title: "Controles",
+    dnd: "No molestar",
+    dnd_sub: "Avisos activados",
+    dnd_until: "Hasta las {time}",
     gear_home_sub: "Idioma, clima, escenas, apps y perfiles",
     gear_tv: "Configuración de la TV",
     gear_tv_sub: "Wifi, imagen, sonido y el resto de la TV",
@@ -2801,6 +2821,10 @@
     wx_storms: "Temporali",
 
     gear_home: "Impostazioni della home",
+    cc_title: "Controlli",
+    dnd: "Non disturbare",
+    dnd_sub: "Avvisi attivi",
+    dnd_until: "Fino alle {time}",
     gear_home_sub: "Lingua, meteo, scene, app e persone",
     gear_tv: "Impostazioni della TV",
     gear_tv_sub: "Wi-Fi, immagine, audio e il resto della TV",
@@ -3212,6 +3236,10 @@
 
     // ---- the gear tile ----
     gear_home: "Startbildschirm",
+    cc_title: "Steuerung",
+    dnd: "Nicht stören",
+    dnd_sub: "Einblendungen an",
+    dnd_until: "Bis {time}",
     gear_home_sub: "Sprache, Wetter, Szenen, Apps und Personen",
     gear_tv: "TV-Einstellungen",
     gear_tv_sub: "WLAN, Bild, Ton und alles andere am Fernseher",
@@ -3624,6 +3652,10 @@
 
     // ---- the gear tile ----
     gear_home: "Ana ekran ayarları",
+    cc_title: "Kontroller",
+    dnd: "Rahatsız etmeyin",
+    dnd_sub: "Bildirimler açık",
+    dnd_until: "{time} saatine kadar",
     gear_home_sub: "Dil, hava durumu, sahneler, uygulamalar ve kişiler",
     gear_tv: "TV ayarları",
     gear_tv_sub: "Wi-Fi, resim, ses ve TV'nin geri kalanı",
@@ -4019,6 +4051,10 @@
 
     // ---- the gear tile ----
     gear_home: "Réglages de l'accueil",
+    cc_title: "Commandes",
+    dnd: "Ne pas déranger",
+    dnd_sub: "Notifications activées",
+    dnd_until: "Jusqu’à {time}",
     gear_home_sub: "Langue, météo, scènes, applis et prénoms",
     gear_tv: "Réglages de la TV",
     gear_tv_sub: "Wi-Fi, image, son et le reste de la TV",
@@ -4454,6 +4490,10 @@
 
     // ---- the gear tile ----
     gear_home: "Startinstellingen",
+    cc_title: "Bediening",
+    dnd: "Niet storen",
+    dnd_sub: "Meldingen aan",
+    dnd_until: "Tot {time}",
     gear_home_sub: "Taal, weer, scènes, apps en personen",
     gear_tv: "Tv-instellingen",
     gear_tv_sub: "Wi-Fi, beeld, geluid en de rest van de tv",
@@ -4878,6 +4918,10 @@
 
     // ---- the gear tile ----
     gear_home: "Podešavanja početnog ekrana",
+    cc_title: "Kontrole",
+    dnd: "Ne uznemiravaj",
+    dnd_sub: "Obaveštenja uključena",
+    dnd_until: "Do {time}",
     gear_home_sub: "Jezik, vreme, scene, aplikacije i osobe",
     gear_tv: "Podešavanja televizora",
     gear_tv_sub: "Wi-Fi, slika, zvuk i ostala podešavanja televizora",
@@ -5310,6 +5354,10 @@
 
     // ---- the gear tile ----
     gear_home: "Ustawienia ekranu głównego",
+    cc_title: "Sterowanie",
+    dnd: "Nie przeszkadzać",
+    dnd_sub: "Powiadomienia włączone",
+    dnd_until: "Do {time}",
     gear_home_sub: "Język, pogoda, sceny, aplikacje i osoby",
     gear_tv: "Ustawienia telewizora",
     gear_tv_sub: "Wi-Fi, obraz, dźwięk i pozostałe ustawienia telewizora",
@@ -6113,6 +6161,10 @@
     wx_heavy_showers: "ממטרים עזים",
     wx_storms: "סופות רעמים",
     gear_home: "הגדרות מסך הבית",
+    cc_title: "פקדים",
+    dnd: "נא לא להפריע",
+    dnd_sub: "חלונות קופצים פעילים",
+    dnd_until: "עד {time}",
     gear_home_sub: "שפה, מזג אוויר, מראות, אפליקציות ופרופילים",
     gear_tv: "הגדרות הטלוויזיה",
     gear_tv_sub: "Wi-Fi, תמונה, קול ושאר הגדרות הטלוויזיה",
@@ -6531,6 +6583,10 @@
     wx_heavy_showers: "Pancadas fortes",
     wx_storms: "Tempestades",
     gear_home: "Ajustes da tela inicial",
+    cc_title: "Controles",
+    dnd: "Não perturbe",
+    dnd_sub: "Avisos ativados",
+    dnd_until: "Até {time}",
     gear_home_sub: "Idioma, clima, cenas, apps e pessoas",
     gear_tv: "Ajustes da TV",
     gear_tv_sub: "Wi-Fi, imagem, som e o resto da TV",
@@ -6958,6 +7014,10 @@
     wx_heavy_showers: "زخات مطر غزيرة",
     wx_storms: "عواصف رعدية",
     gear_home: "إعدادات الرئيسية",
+    cc_title: "عناصر التحكم",
+    dnd: "عدم الإزعاج",
+    dnd_sub: "الإشعارات مفعّلة",
+    dnd_until: "حتى {time}",
     gear_home_sub: "اللغة والطقس والمشاهد والتطبيقات والأشخاص",
     gear_tv: "إعدادات التلفزيون",
     gear_tv_sub: "شبكة Wi-Fi والصورة والصوت وبقية إعدادات التلفزيون",
@@ -7388,6 +7448,10 @@
     wx_heavy_showers: "Averse puternice",
     wx_storms: "Furtuni",
     gear_home: "Setările ecranului principal",
+    cc_title: "Comenzi",
+    dnd: "Nu deranja",
+    dnd_sub: "Notificări pornite",
+    dnd_until: "Până la {time}",
     gear_home_sub: "Limbă, vreme, scene, aplicații și persoane",
     gear_tv: "Setările televizorului",
     gear_tv_sub: "Wi-Fi, imagine, sunet și restul setărilor TV",

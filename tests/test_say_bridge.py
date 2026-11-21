@@ -50,6 +50,8 @@ class SayHttp(AioHTTPTestCase):
         app.router.add_get("/api/say", server.h_say)
         app.router.add_post("/api/say/message", server.h_say_message)
         app.router.add_post("/api/say/design", server.h_say_design)
+        app.router.add_get("/api/popups", server.h_popups_get)
+        app.router.add_post("/api/popups", server.h_popups_set)
         return app
 
     @unittest_run_loop
@@ -101,6 +103,33 @@ class SayHttp(AioHTTPTestCase):
             j = await (await self.client.post("/api/say/message", json={"text": "hi"})).json()
             self.assertNotIn("popup", j)
             self.assertEqual(j["message"]["text"], "hi")
+
+    @unittest_run_loop
+    async def test_do_not_disturb_for_pop_ups(self):
+        import lg
+        t = lg.LGTV({"id": server.DEFAULT_TV, "name": "Test", "kind": "lg", "ip": "192.0.2.1"})
+        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: t}):
+            j = await (await self.client.get("/api/popups")).json()
+            self.assertEqual((j["supported"], j["paused_until"]), (True, None))
+            j = await (await self.client.post("/api/popups", json={"minutes": 120})).json()
+            self.assertTrue(j["paused_until"])
+            self.assertTrue(t.popups_paused())
+            j = await (await self.client.post("/api/popups", json={"minutes": 0})).json()
+            self.assertIsNone(j["paused_until"])
+            for bad in ({}, {"minutes": "soon"}, {"minutes": -1}, {"minutes": 601}):
+                r = await self.client.post("/api/popups", json=bad)
+                self.assertEqual(r.status, 400, bad)
+        # a TV with no pop-ups says so, and cannot be paused
+        t_off = lg.LGTV({"id": server.DEFAULT_TV, "name": "Test", "kind": "lg", "ip": "192.0.2.1", "popups": False})
+        for other in (object(), t_off):
+            with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: other}):
+                j = await (await self.client.get("/api/popups")).json()
+                self.assertFalse(j["supported"])
+                r = await self.client.post("/api/popups", json={"minutes": 60})
+                self.assertEqual(r.status, 400)
+        with patch.object(config, "PAIRING_KEY", "secretkey1234"):
+            r = await self.client.post("/api/popups", json={"minutes": 60})
+            self.assertEqual(r.status, 401)
 
     @unittest_run_loop
     async def test_pairing_key_guards_it(self):
