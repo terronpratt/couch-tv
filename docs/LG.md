@@ -247,7 +247,7 @@ ares tools) does anything, and Wake-on-LAN.
 | What is playing, a progress bar, screenshots, the Claude ask's "look at the screen" | No. LG gives none of these to the network remote |
 | Keep watching | From couch-tv's own history only (what you started through couch-tv) |
 | Messages over whatever is on | Yes, with the bridge: a message from your AI agent or Home Assistant (`POST /api/say/message`) shows as LG's own small pop-up over Netflix or an HDMI input (see "Pop-ups over other apps") |
-| LG's own controls in the Controls panel: inputs, picture mode, sound mode, sound out, Wi-Fi, AirPlay | Yes, with the bridge (see "LG's own controls in the Controls panel"); Wi-Fi and AirPlay should also work without it (untried) |
+| LG's own controls in the Controls panel: inputs, picture mode, sound mode, sound out, Wi-Fi, AirPlay | Yes, with the bridge (see "LG's own controls in the Controls panel"); Wi-Fi and AirPlay also without it |
 | ADB tools, re-disabling the stock home | No (Android only) |
 
 ## Pop-ups over other apps
@@ -294,10 +294,10 @@ next to couch-tv's (sleep timer, screen off, soundscape, Do not disturb, the loo
 | Control | What it does |
 |---|---|
 | Input | A list of the TV's inputs in the panel, with the device HDMI-CEC found behind each port ("HDMI 2, Apple TV"). OK switches straight to it |
-| Picture mode | A list of LG's picture modes in the panel. OK changes the mode for what is in front, couch-tv itself (the apps). LG keeps a mode per input and per SDR or HDR, so an HDMI input probably keeps its own; not yet tried |
+| Picture mode | A list of LG's picture modes in the panel. OK changes the mode for couch-tv and the apps. An HDMI input keeps its own mode: sent while the Apple TV was on HDMI 2, it changed nothing there |
 | Sound mode | A list of LG's sound modes (AI Sound Pro, Standard, Cinema, Clear Voice, Sports, Music, Game) |
 | Sound out | TV speakers, optical, HDMI ARC, Bluetooth or wired headphones. The one on now is ticked, and shows under the tile |
-| Wi-Fi | LG's Wi-Fi Connection page |
+| Wi-Fi | The network the TV is on, under the tile and as a list in the panel: its name, whether the internet works, the TV's address and the band. Its last row, Network settings, opens LG's own Connection settings to change the network |
 | AirPlay | LG's Home Dashboard, where AirPlay and HomeKit are set up. The AirPlay itself starts from the iPhone or Mac |
 
 Back from a list returns to the panel's tiles; Back again closes it. The Controls button is on by default on an
@@ -312,10 +312,12 @@ How it is done, because LG documents none of it:
   notification with no words, whose close runs LG's settings call, closed at once. Nothing shows on screen.
   Since the mode cannot be read, the list ticks the one couch-tv set last ("Last set from couch-tv"), not
   what the TV is on.
-- **Wi-Fi:** LG's Settings opens on Connection. The page itself has no address of its own, so the bridge
-  then presses Right, Down, OK, Down, OK, waiting for Settings to open first (5 seconds). Pressing
-  buttons on the remote during those seconds can send it somewhere else. Without the bridge it opens
-  Connection and stops there.
+- **Wi-Fi** is read on the TV itself (`luna://com.webos.service.connectionmanager/getStatus`). LG lets an app
+  read the network it is on, but not the networks nearby or the signal (`wifi/findnetworks` and
+  `wifi/getstatus` are refused), so changing the network is in LG's own settings. Those open on Connection
+  (`com.palm.app.settings`, `{"target": "network"}`): LG's Wi-Fi page has no address of its own, and pressing
+  the remote's keys the rest of the way was tried and landed on the wrong page, because Settings remembers
+  where it was.
 - **AirPlay:** LG's own AirPlay app is only the black screen an iPhone casts to, so it opens Home Dashboard
   instead.
 - **Screen Share** is not there: on the CX LG's Screen Share app closes as soon as it opens. Phones and
@@ -323,13 +325,12 @@ How it is done, because LG documents none of it:
 
 Seen on a real LG OLED65CX (webOS 5), each call made from the bridge's computer and watched on the TV:
 - Vivid and Filmmaker Mode, Standard and Cinema sound, TV speakers and optical.
-- The Wi-Fi page and Home Dashboard.
-- The inputs list, with the Apple TV on HDMI 2.
+- Connection settings and Home Dashboard.
+- The inputs list, with the Apple TV on HDMI 2, and switching to it from the panel.
+- The Wi-Fi status the TV gives an app (the network's name, the internet, the address, channel 149).
 
-The panel itself (its LG controls, opening Settings and Home Dashboard without the bridge, switching inputs from
-its list) has so far run only in the browser preview, not yet on the TV. LG's other mode names come from its
-settings and are not yet tried; a mode a TV does not have changes nothing. The bridge's side is `GET` and
-`POST /api/lg/controls` and `POST /api/lg/wifi` (bridge/API.md).
+LG's other mode names come from its settings and are not yet tried; a mode a TV does not have changes
+nothing. The bridge's side is `GET` and `POST /api/lg/controls` (bridge/API.md).
 
 ## Before you start
 

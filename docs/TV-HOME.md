@@ -179,8 +179,8 @@ The controls show only where this TV can do them, whether or not their quick but
   Messages still show on couch-tv's home.
 - **Input**, **Picture mode**, **the look**, **Network** and **Bluetooth** (where the TV can open those
   screens), **Headphones**, **Screensaver** and LG's **Extend** do what their quick buttons do.
-- On an LG: **Input**, **Picture mode**, **Sound mode** and **Sound out** open a short list in the panel
-  (Back returns to the tiles), and **Wi-Fi** and **AirPlay** open LG's own pages
+- On an LG: **Input**, **Picture mode**, **Sound mode**, **Sound out** and **Wi-Fi** open a short list in
+  the panel (Back returns to the tiles), and **AirPlay** opens LG's Home Dashboard
   ([LG.md, LG's own controls in the Controls panel](LG.md#lgs-own-controls-in-the-controls-panel)).
 
 The **Controls** quick button (the sliders, top right) opens the same panel floating under it. It is on by

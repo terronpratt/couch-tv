@@ -250,7 +250,11 @@
   };
   window.MOCK_APPS = apps.map(function (a) { return { kind: "app", name: a[1], package: a[0], colour: a[2] }; });
   // ?lg=1: an LG with the bridge, whose own controls are in the Controls panel (app.js lgItems)
-  if (/[?&]lg=1/.test(location.search)) window.MOCK_LG = true;
+  if (/[?&]lg=1/.test(location.search)) {
+    window.MOCK_LG = true;
+    // what an OLED65CX's connection manager reported (lg/app/webos.js wifiStatus), with a made-up network
+    window.MOCK_WIFI = { state: "connected", ssid: "Home Wi-Fi", internet: true, ip: "192.168.1.69", channel: 149, wired: false, wiredIp: "" };
+  }
 
   // ---------- a pretend Home Assistant (smart home, smarthome.js) ----------
   // Stands in for the launcher's window.TVHA. Made up rooms and scenes, nothing real is switched.
@@ -491,7 +495,6 @@
         // LG's own controls (bridge/lg.py, what a real OLED65CX answered): ?lg=1 stands in an LG
         if (path.indexOf("/api/lg/") === 0) {
           if (!/[?&]lg=1/.test(location.search)) return reject({ status: 400, key: "err_lg_controls_unsupported", message: "only an LG has these controls" });
-          if (path.indexOf("/api/lg/wifi") === 0) return resolve({ ok: true, opened: "wifi" });
           if (method === "POST") ["picture_mode", "sound_mode", "sound_output"].forEach(function (k) { if (k in body) lgMock[k] = body[k]; });
           return resolve({ ok: true, supported: true, on: true, sound_output: lgMock.sound_output,
             picture_mode: lgMock.picture_mode, sound_mode: lgMock.sound_mode,

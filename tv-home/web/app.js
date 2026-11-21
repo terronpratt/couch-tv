@@ -2936,7 +2936,8 @@
         act: function () { lgList("lg_soundout", "sound_output", "lg_on_now"); } });
     }
     if (lgPages()) {
-      items.push({ id: "lg_wifi", ic: ICONS.network, ti: t("lg_wifi"), act: ccClose(lgWifi) });
+      items.push({ id: "lg_wifi", ic: ICONS.network, ti: t("lg_wifi"), sub: lgWifiState ? lgWifiState.ssid || (lgWifiState.wired ? t("lg_wired") : t("lg_wifi_off")) : "",
+        act: lgWifiStatusOn() ? lgWifiList : ccClose(lgWifi) });
       // LG keeps AirPlay and HomeKit in Home Dashboard; its own AirPlay app is only the black screen a phone casts to
       items.push({ id: "lg_airplay", ic: ICONS.airplay, ti: t("lg_airplay"), act: ccClose(function () { lgOpen("com.webos.app.homeconnect"); }) });
     }
@@ -2980,11 +2981,38 @@
       if (zone === "gear" && !ccSub) renderGear();
     }, function (e) { note(tBridge(e.key, e.vars, e.message)); });
   }
-  // LG's Wi-Fi page: the bridge opens Settings and presses the keys the rest of the way; without it, webos.js
-  // opens Settings on Connection
-  function lgWifi() {
-    if (lgControls()) api("POST", "/api/lg/wifi", {}).catch(function () { lgOpen("lg:wifi"); });
-    else lgOpen("lg:wifi");
+  // LG's network settings: Settings on Connection (webos.js). LG's Wi-Fi page has no address of its own, and
+  // pressing the remote's keys the rest of the way landed on the wrong page (Settings remembers where it was).
+  function lgWifi() { lgOpen("lg:wifi"); }
+  // Wi-Fi in the panel: the network the TV is on, read on the TV itself (webos.js wifiStatus; LG gives an app
+  // no list of the networks nearby and no signal), then a row that opens LG's network settings to change it
+  var lgWifiState = null;
+  function lgWifiStatusOn() { return !!((TV && TV.wifiStatus) || window.MOCK_WIFI); }
+  function lgWifiRead(done) {
+    var take = function (raw) {
+      try { lgWifiState = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : null; } catch (e) { lgWifiState = null; }
+      if (done) done(lgWifiState);
+    };
+    if (TV && TV.wifiStatus) { try { TV.wifiStatus(take); } catch (e) { take(null); } }
+    else if (window.MOCK_WIFI) setTimeout(function () { take(window.MOCK_WIFI); }, 60);
+    else take(null);
+  }
+  function lgWifiList() {
+    lgWifiRead(function (w) {
+      var rows = [], none = function () {};
+      if (w && w.state === "connected") {
+        rows.push({ label: w.ssid || t("lg_wifi"), sub: t(w.internet ? "lg_wifi_internet" : "lg_wifi_no_internet"), on: true, fn: none });
+        if (w.ip) {
+          var ghz = w.channel > 14 ? "5" : w.channel ? "2.4" : "";
+          rows.push({ label: t("lg_wifi_ip", { ip: w.ip }), sub: ghz ? t("lg_wifi_band", { band: ghz, ch: w.channel }) : "", icon: ICONS.info, fn: none });
+        }
+      } else {
+        rows.push({ label: t("lg_wifi_off"), icon: ICONS.network, fn: none });
+      }
+      if (w && w.wired) rows.push({ label: t("lg_wired"), sub: w.wiredIp ? t("lg_wifi_ip", { ip: w.wiredIp }) : "", on: true, fn: none });
+      rows.push({ label: t("lg_wifi_settings"), sub: t("lg_wifi_settings_sub"), icon: ICONS.gear, fn: ccClose(lgWifi) });
+      ccOpenList(t("lg_wifi"), rows, rows.length - 1);
+    });
   }
   // an LG app or page (webos.js opens it on the TV; the bridge when that cannot)
   function lgOpen(id) {
@@ -4848,7 +4876,8 @@
       api("GET", "/api/sleep").then(function (j) { sleepEnds = j.ends ? Date.parse(j.ends) : null; }, function () {}),
       api("GET", "/api/popups").then(readDnd, function () { dnd.supported = false; })
     ];
-    if (lgControls()) lgRead().then(null, function () {});   // for the Input tile's list; the panel does not wait for the TV
+    if (lgControls()) lgRead().then(function () { if (zone === "gear" && !ccSub) renderGear(); }, function () {});   // the panel does not wait for the TV
+    if (lgWifiStatusOn()) lgWifiRead(function () { if (zone === "gear" && !ccSub) renderGear(); });
     if (!ON_TV) {
       jobs.push(api("GET", "/api/picture").then(function (j) {
         picShown = j.supported !== false; picMode = j.mode || null; picCanSet = !!j.can_set;

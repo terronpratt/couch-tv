@@ -95,9 +95,9 @@
       shown.push({ package: a.id, label: a.title });
     }
   });
-  // LG apps and pages the Controls panel opens (app.js lgItems): Wi-Fi without the bridge is Settings on
-  // Connection (the bridge goes on to the Wi-Fi page with keys), AirPlay is Home Dashboard (LG's own AirPlay
-  // app is only a black screen)
+  // LG apps and pages the Controls panel opens (app.js lgItems): network settings are Settings on Connection
+  // (LG's Wi-Fi page itself has no address an app can open), AirPlay is Home Dashboard (LG's own AirPlay app
+  // is only a black screen)
   var LG_PAGES = { "lg:wifi": { id: "com.palm.app.settings", params: { target: "network" } },
     "com.webos.app.homeconnect": { id: "com.webos.app.homeconnect" } };
   send("log", "apps on this TV: " + lgApps.length + ", shown: " + shown.map(function (a) { return a.label; }).join(", "));
@@ -145,6 +145,19 @@
     return null;
   }
 
+  // ---------- Wi-Fi, as LG's connection manager reports it ----------
+  // LG lets an app read the network it is on (luna connectionmanager/getStatus), not the networks nearby or
+  // the signal (wifi/findnetworks and wifi/getstatus are denied; seen on an OLED65CX, webOS 5). done gets a
+  // JSON string, or null when the TV does not answer.
+  function wifiStatus(done) {
+    luna("luna://com.webos.service.connectionmanager/getStatus", {}, function (r) {
+      if (!r || !r.returnValue) { done(null); return; }
+      var w = r.wifi || {}, wd = r.wired || {};
+      done(JSON.stringify({ state: w.state || "", ssid: w.displayName || w.ssid || "", internet: w.onInternet === "yes",
+        ip: w.ipAddress || "", channel: Number(w.connectedChannel) || 0, wired: wd.state === "connected", wiredIp: wd.ipAddress || "" }));
+    });
+  }
+
   // ---------- Developer Mode: press its own Extend ----------
   // LG removes apps installed in Developer Mode when the session runs out. The Extend button is inside
   // LG's Developer Mode app; the app is opened with {"extend": true} (the same as
@@ -173,7 +186,8 @@
     bannerUrl: function () { return null; },
     extendDevMode: extendDevMode,
     lgControls: !!BRIDGE,   // the bridge reads and changes LG's own settings (/api/lg/controls)
-    lgPages: true,          // launch() opens LG's Wi-Fi settings ("lg:wifi") and Home Dashboard
+    lgPages: true,          // launch() opens LG's network settings ("lg:wifi") and Home Dashboard
+    wifiStatus: wifiStatus,
     kept: function (k) { try { return localStorage.getItem("tvos." + k); } catch (e) { return null; } },
     keep: function (k, v) { try { localStorage.setItem("tvos." + k, v); } catch (e) {} },
     // the input button goes through the bridge; a web app cannot open LG's input list

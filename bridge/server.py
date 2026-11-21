@@ -2246,16 +2246,6 @@ async def h_lg_controls_set(request):
     return ok(**await _lg_state(t, inputs=False))
 
 
-async def h_lg_wifi(request):
-    t = _lg_controls_tv()
-    try:
-        await t.open_wifi_settings()
-    except lg.LGError as e:
-        raise ApiError(502, f"the TV said no: {e}", key=getattr(e, "key", None), vars=getattr(e, "vars", None))
-    record_action(request, "lg_wifi", {}, True)
-    return ok(opened="wifi")
-
-
 async def h_say_design(request):
     data = await body(request)
     # the TV fetches it and always asks "Use this design?" first: someone at the TV says yes
@@ -5256,7 +5246,6 @@ def make_app():
     r.add_get("/api/webos/apps", h_webos_apps)
     r.add_get("/api/lg/controls", h_lg_controls_get)
     r.add_post("/api/lg/controls", h_lg_controls_set)
-    r.add_post("/api/lg/wifi", h_lg_wifi)
     r.add_get("/api/roku/apps", h_roku_apps)
     r.add_get("/api/roku/icon/{id}", h_roku_icon)
     r.add_get("/api/vega/keys", h_vega_keys)

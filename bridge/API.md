@@ -659,7 +659,7 @@ restart lets them through too. Both answer:
 `supported` is false for a TV with no pop-ups (not an LG, or `"popups": false`), and the POST then answers 400.
 While paused, `/api/say/message` answers `"popup": "paused"`.
 
-### `GET /api/lg/controls`, `POST /api/lg/controls` and `POST /api/lg/wifi`
+### `GET /api/lg/controls` and `POST /api/lg/controls`
 An LG's own controls, for the TV home's Controls panel (docs/LG.md, "LG's own controls in the Controls panel"). GET answers:
 ```json
 {"ok": true, "supported": true, "on": true, "sound_output": "tv_speaker",
@@ -675,8 +675,7 @@ them. POST changes one, by LG's own name, and answers the same (without `inputs`
 {"picture_mode": "vivid"}
 ```
 or `{"sound_mode": "movie"}` or `{"sound_output": "external_optical"}`. A name not in the lists answers 400,
-an off TV 503, a TV that is not an LG 400 (`err_lg_controls_unsupported`). `POST /api/lg/wifi` (empty body)
-opens LG's Wi-Fi page: Settings on Connection, then the remote's keys the rest of the way.
+an off TV 503, a TV that is not an LG 400 (`err_lg_controls_unsupported`).
 
 ### `POST /api/sleep` and `GET /api/sleep`
 Sleep timer, kept on the bridge so it still fires when the phone locks.

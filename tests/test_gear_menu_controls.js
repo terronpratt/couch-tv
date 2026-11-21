@@ -18,7 +18,7 @@ function build(env) {
     ICONS: new Proxy({}, { get: (_, k) => '<' + String(k) + '>' }),
     t: (k, v) => (v ? k + ':' + JSON.stringify(v) : k),
     OFFLINE: env.offline, ON_TV: !!env.onTv,
-    nativeSleep: () => !!env.nativeSleep, nativeInputs: () => false, inputList: () => [], lgControls: () => !!env.lg, lgInputs: () => calls.push('lginputs'), lgRead: () => Promise.resolve({}),
+    nativeSleep: () => !!env.nativeSleep, nativeInputs: () => false, inputList: () => [], lgControls: () => !!env.lg, lgInputs: () => calls.push('lginputs'), lgRead: () => Promise.resolve({}), lgWifiStatusOn: () => false, lgWifiRead: () => {},
     lgItems: () => (env.lg ? [{ id: 'lg_picture', act: () => calls.push('lgpic') }, { id: 'lg_wifi', act: () => calls.push('wifi') }] : []),
     nativeSettingsScreen: () => !!env.native, nativeScreensaver: () => !!env.screensaver,
     minutesLeft: () => env.minutes || 0, applySleep: (m) => calls.push('sleep:' + m), SLEEP_CHOICES: [15, 30, 60, 90, 0],

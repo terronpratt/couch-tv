@@ -68,6 +68,32 @@ assert(/if \(lgControls\(\)\) \{[\s\S]*lg_picture[\s\S]*lg_sound[\s\S]*lg_soundo
 assert(/"lg:wifi": \{ id: "com\.palm\.app\.settings", params: \{ target: "network" \} \}/.test(webos));
 assert(/lgPages: true/.test(webos) && /lgControls: !!BRIDGE/.test(webos));
 
+// Wi-Fi: read on the TV (the connection manager is what LG allows an app), shown as a list in the panel;
+// its last row opens LG's Connection settings. No key presses into Settings (they landed on the wrong page).
+assert(/connectionmanager\/getStatus/.test(webos) && /wifiStatus: wifiStatus/.test(webos));
+assert(!/\/api\/lg\/wifi/.test(app) && !/WIFI_KEYS/.test(lgPy), 'no Wi-Fi key presses left');
+{
+  const w0 = app.indexOf('function lgWifi()'), w1 = app.indexOf('function lgOpen(');
+  const opened = [], lists = [];
+  const c = { TV: null, window: { MOCK_WIFI: null }, ICONS: ICONS, t: (k, v) => (v ? k + JSON.stringify(v) : k),
+    ccClose: (fn) => fn, lgOpen: (id) => opened.push(id), setTimeout: (f) => f(),
+    ccOpenList: (title, rows, i) => lists.push({ title: title, rows: rows, i: i }) };
+  vm.runInNewContext(app.slice(w0, w1) + '; this.lgWifiList = lgWifiList; this.lgWifiStatusOn = lgWifiStatusOn;', c);
+  c.window.MOCK_WIFI = { state: 'connected', ssid: 'Pirates', internet: true, ip: '192.168.0.69', channel: 149, wired: false };
+  assert(c.lgWifiStatusOn());
+  c.lgWifiList();
+  const l = lists.pop();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(l.rows.map((r) => r.label))), ['Pirates', 'lg_wifi_ip{"ip":"192.168.0.69"}', 'lg_wifi_settings']);
+  assert.strictEqual(l.rows[0].sub, 'lg_wifi_internet');
+  assert.strictEqual(l.rows[1].sub, 'lg_wifi_band{"band":"5","ch":149}');
+  assert.strictEqual(l.i, 2, 'the focus starts on Network settings');
+  l.rows[2].fn();
+  assert.deepStrictEqual(opened, ['lg:wifi']);
+  c.window.MOCK_WIFI = { state: 'disconnected', wired: true, wiredIp: '192.168.0.70' };
+  c.lgWifiList();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(lists.pop().rows.map((r) => r.label))), ['lg_wifi_off', 'lg_wired', 'lg_wifi_settings']);
+}
+
 // nothing in the dock or More apps: webos.js lists only the TV's apps, app.js draws no LG tile
 assert(!/shown\.push\(\{ package: id/.test(webos) && !/"lg:inputs"/.test(webos), 'webos.js adds no tiles to the apps');
 assert(!/LG_TILES/.test(app), 'no LG tiles in app.js');

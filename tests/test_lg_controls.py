@@ -1,6 +1,6 @@
-"""LG's own controls (the home's LG tiles): picture and sound mode through LG's notification trick, the
-sound output and the inputs over the network remote, LG's Wi-Fi page with keys after Settings opens, and
-the bridge's /api/lg/controls and /api/lg/wifi. What LG answered on a real OLED65CX is the stand-in here."""
+"""LG's own controls (the home's Controls panel): picture and sound mode through LG's notification trick,
+the sound output and the inputs over the network remote, and the bridge's /api/lg/controls. What LG
+answered on a real OLED65CX is the stand-in here."""
 import asyncio
 from pathlib import Path
 import sys
@@ -126,30 +126,6 @@ class SoundOutputAndInputs(unittest.TestCase):
         self.assertIsNone(run(t.sound_output()))
 
 
-class Wifi(unittest.TestCase):
-    def test_settings_on_connection_then_the_keys(self):
-        t = tv()
-        keys = []
-        async def key(name, hold=False):
-            keys.append(name)
-        t.key = key
-
-        async def go():
-            with patch.object(lg, "WIFI_OPEN_WAIT", 0), patch.object(lg, "WIFI_KEYS", tuple((k, 0) for k, _ in lg.WIFI_KEYS)):
-                self.assertEqual(await t.open_wifi_settings(), "settings")
-                await asyncio.gather(*list(t._tasks))
-        run(go())
-        self.assertEqual(t.sent[0], ("system.launcher/launch", {"id": lg.SETTINGS_APP, "params": {"target": "network"}}))
-        self.assertEqual(keys, ["right", "down", "ok", "down", "ok"])
-        self.assertEqual(t._tasks, [])
-
-    def test_the_keys_wait_for_settings_to_open(self):
-        # on the CX Settings takes a few seconds: the first key goes after WIFI_OPEN_WAIT, not before
-        self.assertGreaterEqual(lg.WIFI_OPEN_WAIT, 4)
-        first_ok = [wait for k, wait in lg.WIFI_KEYS if k == "ok"][0]
-        self.assertGreaterEqual(first_ok, 2)   # and the next page gets time to open too
-
-
 class QuickButton(unittest.TestCase):
     def test_an_lg_gets_the_controls_button_by_default(self):
         self.assertEqual(config.quick_for({"kind": "lg"}), ["sleep", "controls"])
@@ -162,7 +138,6 @@ class ControlsHttp(AioHTTPTestCase):
         app = web.Application(middlewares=[server.middleware])
         app.router.add_get("/api/lg/controls", server.h_lg_controls_get)
         app.router.add_post("/api/lg/controls", server.h_lg_controls_set)
-        app.router.add_post("/api/lg/wifi", server.h_lg_wifi)
         return app
 
     def _tv(self, **kw):
@@ -186,18 +161,6 @@ class ControlsHttp(AioHTTPTestCase):
                 self.assertEqual(r.status, 400, bad)
 
     @unittest_run_loop
-    async def test_wifi(self):
-        t = self._tv()
-        opened = []
-        async def wifi():
-            opened.append(True)
-            return "settings"
-        t.open_wifi_settings = wifi
-        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: t}):
-            j = await (await self.client.post("/api/lg/wifi", json={})).json()
-            self.assertEqual((j["ok"], opened), (True, [True]))
-
-    @unittest_run_loop
     async def test_off_tv_reads_nothing_and_other_tvs_have_none(self):
         t = self._tv(power="Suspend")
         with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: t}):
@@ -207,7 +170,7 @@ class ControlsHttp(AioHTTPTestCase):
             r = await self.client.post("/api/lg/controls", json={"picture_mode": "vivid"})
             self.assertEqual(r.status, 503)
         with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: object()}):
-            for r in (await self.client.get("/api/lg/controls"), await self.client.post("/api/lg/wifi", json={})):
+            for r in (await self.client.get("/api/lg/controls"), await self.client.post("/api/lg/controls", json={"sound_mode": "movie"})):
                 self.assertEqual(r.status, 400)
                 self.assertEqual((await r.json())["error_key"], "err_lg_controls_unsupported")
 
@@ -215,8 +178,7 @@ class ControlsHttp(AioHTTPTestCase):
     async def test_pairing_key_guards_it(self):
         with patch.object(config, "PAIRING_KEY", "secretkey1234"), patch.dict(server.TVS, {server.DEFAULT_TV: self._tv()}):
             for r in (await self.client.get("/api/lg/controls"),
-                      await self.client.post("/api/lg/controls", json={"picture_mode": "vivid"}),
-                      await self.client.post("/api/lg/wifi", json={})):
+                      await self.client.post("/api/lg/controls", json={"picture_mode": "vivid"})):
                 self.assertEqual(r.status, 401)
 
 
