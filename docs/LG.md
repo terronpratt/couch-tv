@@ -266,6 +266,8 @@ so there is no pop-up.
 - It is plain text, no picture or link. LG decides how long it stays and how much text fits, so
   `seconds` does not apply to it, and keep it short.
 - The bridge never opens a new connection for a pop-up, so it never makes the TV ask to accept the remote.
+- Seen on a real LG OLED65CX (webOS 5): the pop-up showed over an Apple TV on HDMI 2, with no new
+  question on the TV.
 
 From Home Assistant, a `rest_command` (add `Authorization: Bearer <pairing key>` when the bridge has one):
 
