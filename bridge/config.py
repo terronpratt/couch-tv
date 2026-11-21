@@ -660,16 +660,18 @@ CUSTOM_CARDS = custom_cards.source((CONFIG.get("home") or {}).get("custom_cards"
                                    os.path.dirname(os.path.abspath(CONFIG_FILE)))
 
 # ---------- quick settings (per TV) and picture modes ----------
-QUICK_IDS = ["sleep", "picture", "look", "soundscape", "screen_off", "input", "screensaver", "headphones", "tvsettings", "extend"]
+QUICK_IDS = ["sleep", "picture", "look", "soundscape", "screen_off", "input", "screensaver", "headphones", "tvsettings", "extend",
+             "controls"]
 
 
 def quick_for(tv_cfg):
     """The quick buttons for one TV, in order. No "quick" key: the sleep timer, plus the picture
-    switch on a TV that has a "picture" entry (how it was before the key existed)."""
+    switch on a TV that has a "picture" entry (how it was before the key existed), plus the Controls
+    panel's button on an LG (its own picture, sound and inputs are in the panel), last, in the corner."""
     q = tv_cfg.get("quick")
     if isinstance(q, list):
         return [x for x in dict.fromkeys(q) if x in QUICK_IDS]
-    return ["sleep"] + (["picture"] if tv_cfg.get("picture") else [])
+    return ["sleep"] + (["picture"] if tv_cfg.get("picture") else []) + (["controls"] if tv_cfg.get("kind") == "lg" else [])
 
 
 def picture_cfg(pic):

@@ -150,6 +150,13 @@ class Wifi(unittest.TestCase):
         self.assertGreaterEqual(first_ok, 2)   # and the next page gets time to open too
 
 
+class QuickButton(unittest.TestCase):
+    def test_an_lg_gets_the_controls_button_by_default(self):
+        self.assertEqual(config.quick_for({"kind": "lg"}), ["sleep", "controls"])
+        self.assertEqual(config.quick_for({}), ["sleep"])   # other TVs as before
+        self.assertEqual(config.quick_for({"kind": "lg", "quick": ["input", "controls", "nope"]}), ["input", "controls"])
+
+
 class ControlsHttp(AioHTTPTestCase):
     async def get_application(self):
         app = web.Application(middlewares=[server.middleware])
