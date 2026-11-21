@@ -28,6 +28,9 @@ out. So once a day while the TV is on, the bridge presses Developer Mode's Exten
 network remote (untested). It does that as the TV comes on, just before couch-tv opens, or, on a
 TV left on all day, while couch-tv or live TV is in front, and puts back what was on screen.
 
+Pop-ups: a message for the TV (/api/say/message) shows as LG's own small pop-up over whatever is on
+when couch-tv is not in front (popup below; "popups": false on the TV turns it off).
+
 What it cannot do (docs/LG.md): screenshots, reading what is playing, ADB tools.
 """
 import asyncio
@@ -178,6 +181,8 @@ class LGTV:
         self.back_to_couch = cfg.get("back_to_couch", False) is True
         # true (with back_to_couch): an app closing straight to an HDMI input reopens couch-tv too
         self.back_to_couch_inputs = cfg.get("back_to_couch_inputs", False) is True
+        # false: no LG pop-ups over other apps (messages from /api/say/message stay on couch-tv's home)
+        self.popups = cfg.get("popups", True) is not False
         # {"2": "<tv id>"}: HDMI 2 opened from couch-tv, LG's home or LG's input screen wakes that device
         # on this bridge (an Apple TV), for a TV with SIMPLINK's Auto Power Sync off
         self.wake_on_input = _wake_map(cfg.get("wake_on_input"))
@@ -1126,6 +1131,43 @@ class LGTV:
     async def set_mute(self, on):
         await self._request("audio/setMute", {"mute": bool(on)})
         await self._read_volume()
+
+    # ---------- pop-ups over whatever is on (LG's own toast) ----------
+    def couch_in_front(self):
+        """True when couch-tv is the app on screen, False when another app, an input or LG's home is,
+        None when the bridge does not know (no remote connection, or no answer yet)."""
+        if not self.connected or self.visible is None:
+            return None
+        return self.visible == self.app_id
+
+    async def popup(self, text, even_over_home=False):
+        """LG's own small pop-up at the edge of the screen, over Netflix, an HDMI input or anything else
+        (ssap://system.notifications/createToast, allowed by WRITE_NOTIFICATION_TOAST at pairing).
+
+        It only uses the remote connection the watcher already keeps: it never opens one, never makes the
+        TV ask to accept the remote, and gives up after a few seconds, so a message never waits on it.
+        Plain text only (no icon, no link). Returns what happened, for the caller to report:
+          "sent"      the TV took it
+          "home"      couch-tv is in front, and the home shows the message itself (even_over_home sends it anyway)
+          "off"       "popups": false on this TV in config.json
+          "tv_off"    the TV is off, or the bridge has no remote connection to it right now
+          "failed"    the TV said no or did not answer
+        """
+        if not self.popups:
+            return "off"
+        if not self.registered or self.is_on is not True:
+            return "tv_off"
+        if not even_over_home and self.couch_in_front() is True:
+            return "home"
+        text = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not text:
+            return "failed"
+        try:
+            await self._request("system.notifications/createToast", {"message": text}, timeout=4)
+        except (LGError, TVUnavailable, asyncio.TimeoutError, aiohttp.ClientError, OSError) as e:
+            self.log.info("pop-up not shown (%s)", type(e).__name__)
+            return "failed"
+        return "sent"
 
     async def _launch(self, lg_id, content_id=None, params=None, quiet=True):
         """Open an app. quiet: the hook then leaves the TV alone for 20 seconds (a command from

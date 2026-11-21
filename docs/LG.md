@@ -246,7 +246,39 @@ ares tools) does anything, and Wake-on-LAN.
 | Turning the TV on from the phone | From Quick Start+ standby, yes. From fully off, only if the TV allows Wake-on-LAN (see "Turning it on") |
 | What is playing, a progress bar, screenshots, the Claude ask's "look at the screen" | No. LG gives none of these to the network remote |
 | Keep watching | From couch-tv's own history only (what you started through couch-tv) |
+| Messages over whatever is on | Yes, with the bridge: a message from your AI agent or Home Assistant (`POST /api/say/message`) shows as LG's own small pop-up over Netflix or an HDMI input (see "Pop-ups over other apps") |
 | Picture mode switch, ADB tools, re-disabling the stock home | No (Android only) |
+
+## Pop-ups over other apps
+
+couch-tv's home can only show things while it is in front. Over Netflix, an HDMI input or LG's own home,
+the bridge uses LG's own pop-up instead (`ssap://system.notifications/createToast`, which the TV allowed
+when it accepted the remote). A message sent to `POST /api/say/message` (your AI agent's
+`show_message`, or Home Assistant, below) shows as `Sender: text` at the edge of the screen for a few
+seconds, without stopping what is playing. While couch-tv is in front the home shows the message itself,
+so there is no pop-up.
+
+- The answer says what happened in `popup`: `sent`, `home` (couch-tv is in front), `off`, `tv_off` (the
+  TV is off, or the bridge has no connection to it right now) or `failed`. A pop-up that does not show
+  never fails the message.
+- `"popup": false` in the message keeps it on couch-tv's home only. `"popups": false` on the TV in
+  `config.json` turns pop-ups off for that TV.
+- It is plain text, no picture or link. LG decides how long it stays and how much text fits, so
+  `seconds` does not apply to it, and keep it short.
+- The bridge never opens a new connection for a pop-up, so it never makes the TV ask to accept the remote.
+
+From Home Assistant, a `rest_command` (add `Authorization: Bearer <pairing key>` when the bridge has one):
+
+```yaml
+rest_command:
+  tv_message:
+    url: "http://<bridge address>:5400/api/say/message?tv=<tv id>"
+    method: POST
+    content_type: "application/json"
+    payload: '{"text": "{{ text }}", "from": "Home"}'
+```
+
+Then any automation can call `rest_command.tv_message` with `text: "Washing is done"`.
 
 ## Before you start
 

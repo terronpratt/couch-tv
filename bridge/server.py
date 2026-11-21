@@ -2165,7 +2165,14 @@ async def h_say(request):
 
 async def h_say_message(request):
     data = await body(request)
-    return ok(message=say.message(_current.get(), data.get("text"), data.get("from"), data.get("seconds")))
+    m = say.message(_current.get(), data.get("text"), data.get("from"), data.get("seconds"))
+    out = {"message": m}
+    # An LG shows it as its own pop-up over Netflix or an input too, when couch-tv is not in front
+    # (lg.LGTV.popup). It never holds the answer up for long and never fails the message.
+    t = TVS.get(_current.get())
+    if data.get("popup") is not False and hasattr(t, "popup"):
+        out["popup"] = await t.popup(f'{m["from"]}: {m["text"]}')
+    return ok(**out)
 
 
 async def h_say_design(request):

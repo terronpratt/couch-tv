@@ -73,6 +73,36 @@ class SayHttp(AioHTTPTestCase):
             self.assertEqual(j["ask"]["a"], "Bluey at 7")
 
     @unittest_run_loop
+    async def test_lg_pops_it_up_over_other_apps(self):
+        class FakeLG:
+            def __init__(self, answer):
+                self.answer, self.got = answer, []
+
+            async def popup(self, text):
+                self.got.append(text)
+                return self.answer
+
+        lgtv = FakeLG("sent")
+        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: lgtv}):
+            j = await (await self.client.post("/api/say/message", json={"text": "Dinner is ready", "from": "Claude"})).json()
+            self.assertEqual(j["popup"], "sent")
+            self.assertEqual(lgtv.got, ["Claude: Dinner is ready"])
+            # "popup": false keeps it on couch-tv's home only
+            j = await (await self.client.post("/api/say/message", json={"text": "hi", "popup": False})).json()
+            self.assertNotIn("popup", j)
+            self.assertEqual(len(lgtv.got), 1)
+            # a pop-up that did not show never fails the message
+            with patch.dict(server.TVS, {server.DEFAULT_TV: FakeLG("failed")}):
+                r = await self.client.post("/api/say/message", json={"text": "hi"})
+                self.assertEqual(r.status, 200)
+                self.assertEqual((await r.json())["popup"], "failed")
+        # a TV with no pop-ups (Android TV, Samsung...) answers as before
+        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: object()}):
+            j = await (await self.client.post("/api/say/message", json={"text": "hi"})).json()
+            self.assertNotIn("popup", j)
+            self.assertEqual(j["message"]["text"], "hi")
+
+    @unittest_run_loop
     async def test_pairing_key_guards_it(self):
         with patch.object(config, "PAIRING_KEY", "secretkey1234"):
             r = await self.client.post("/api/say/message", json={"text": "hi"})
