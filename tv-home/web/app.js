@@ -4647,7 +4647,7 @@
   // soundscape and Do Not Disturb change in place (the panel stays open); the others close it and open
   // their screen. Android keeps Wi-Fi and Bluetooth to its own screens on Android TV 10 and newer, so those
   // two open them rather than switching anything.
-  var gi = 0, CC_COLS = 4;
+  var gi = 0, CC_COLS = 4, gearShown = [];   // gearShown: the tiles' ids as last drawn
   // Do Not Disturb holds an LG's pop-ups over other apps (bridge/lg.py popup), read from the bridge each
   // time the panel opens: {supported, until (ms or null), busy}
   var dnd = { supported: false, until: null, busy: false }, DND_MINUTES = 120;
@@ -4694,7 +4694,8 @@
       items.push({ id: "headphones", ic: ICONS.headphones, ti: t("headphones"), act: ccClose(openBluetoothScreen) });
     }
     if (nativeScreensaver()) items.push({ id: "screensaver", ic: ICONS.screensaver, ti: t("quick_screensaver"), act: ccClose(startScreensaver) });
-    if (devOn()) items.push({ id: "extend", ic: ICONS.devmode, ti: t(devBusy ? "dev_extending" : "dev_extend"), on: devBusy, act: function () { devExtend(); renderGear(); } });
+    // LG's Developer Mode Extend, only with no bridge: with one, the bridge extends it every day
+    if (OFFLINE && devOn()) items.push({ id: "extend", ic: ICONS.devmode, ti: t(devBusy ? "dev_extending" : "dev_extend"), act: ccClose(devExtend) });
     items.push({ id: "home", foot: true, ic: ICONS.sliders, ti: t("gear_home"), sub: updReady() ? t("upd_gear", { v: UPD.latest, c: UPD.current || "" }) : "", act: openSettings });
     items.push({ id: "tv", foot: true, ic: ICONS.gear, ti: t("gear_tv"), act: openTvSettings });
     return items;
@@ -4713,7 +4714,7 @@
   }
   // what the panel shows is read again each time it opens (a timer set from the phone, the picture mode)
   function refreshGear() {
-    if (OFFLINE) return;
+    if (OFFLINE) return Promise.resolve();
     var jobs = [
       api("GET", "/api/sleep").then(function (j) { sleepEnds = j.ends ? Date.parse(j.ends) : null; }, function () {}),
       api("GET", "/api/popups").then(readDnd, function () { dnd.supported = false; })
@@ -4725,7 +4726,14 @@
       }, function () {}));
       jobs.push(api("GET", "/api/bluetooth-audio").then(function (j) { btShown = j.supported === true; }, function () {}));
     }
-    Promise.all(jobs).then(function () { if (zone === "gear") renderGear(); });
+    // the answers can add or take away a tile (Do Not Disturb, Picture mode): the focus stays on the tile
+    // it is on when they arrive (as last drawn), even if the arrows moved it meanwhile
+    return Promise.all(jobs).then(function () {
+      if (zone !== "gear") return;
+      var keepId = gearShown[gi], items = gearItems();
+      for (var i = 0; i < items.length; i++) if (items[i].id === keepId) { gi = i; break; }
+      renderGear();
+    });
   }
   function openGear() {
     zone = "gear"; gi = 0;
@@ -4781,6 +4789,7 @@
     var pop = $("gear-pop");
     var items = gearItems();
     if (gi >= items.length) gi = items.length - 1;
+    gearShown = items.map(function (it) { return it.id; });
     var html = '<div class="cc-h"><i>' + ICONS.sliders + "</i><b>" + esc(t("cc_title")) + '</b></div><div class="cc-grid">', foot = false;
     items.forEach(function (it, i) {
       if (it.foot && !foot) { html += '</div><div class="cc-foot">'; foot = true; }

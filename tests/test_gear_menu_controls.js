@@ -30,12 +30,16 @@ function build(env) {
     updReady: () => false, UPD: {}, openSettings: () => calls.push('home'), openTvSettings: () => calls.push('tv'),
     api: (m, p, b) => { calls.push(m + ' ' + p + ' ' + JSON.stringify(b || null)); return Promise.resolve({ supported: true, paused_until: null }); },
     note: () => {}, tBridge: () => '', CLOCK24: true, sleepEnds: null, picMode: null, picCanSet: false, picModes: null,
-    zone: 'gear', renderGear: () => calls.push('render'), keep: () => {}, TV: null, gridItems: [], gridEls: [], g: 0
+    zone: 'gear', renderGear: null, keep: () => {}, TV: null, gridItems: [], gridEls: [], g: 0
   };
   const names = Object.keys(s);
+  // renderGear is outside the section: here it only records what it drew, as the real one does
+  let apiRef = null;
+  s.renderGear = () => { calls.push('render'); apiRef.shown(apiRef.gearItems().map((i) => i.id)); };
   const api = new Function(...names, section +
-    '; return { gearItems, nextSleep, gearMove, wrapGear, readDnd, toggleDnd, dnd: function () { return dnd; },' +
-    ' gi: function (v) { if (v !== undefined) gi = v; return gi; } };')(...names.map((n) => s[n]));
+    '; return { gearItems, nextSleep, gearMove, wrapGear, readDnd, toggleDnd, refreshGear, dnd: function () { return dnd; },' +
+    ' gi: function (v) { if (v !== undefined) gi = v; return gi; }, shown: function (v) { gearShown = v; } };')(...names.map((n) => s[n]));
+  apiRef = api;
   if (env.dnd) api.readDnd({ supported: true, paused_until: env.dnd === 'on' ? new Date(Date.now() + 3600e3).toISOString() : null });
   return { api, calls };
 }
@@ -58,9 +62,14 @@ assert.deepStrictEqual(ids(r), ['sleep', 'screen_off', 'look', 'network', 'bluet
 r = build({ offline: true });
 assert.deepStrictEqual(ids(r), ['screen_off', 'look', 'home', 'tv']);
 
-// a Google TV with the bridge: picture mode and the Bluetooth screen through the bridge; LG's Extend where it applies
+// a Google TV with the bridge: picture mode and the Bluetooth screen through the bridge
 r = build({ offline: false, picture: true, bt: true, dev: true });
-assert.deepStrictEqual(ids(r), ['sleep', 'screen_off', 'input', 'picture', 'look', 'headphones', 'extend', 'home', 'tv']);
+assert.deepStrictEqual(ids(r), ['sleep', 'screen_off', 'input', 'picture', 'look', 'headphones', 'home', 'tv'], 'no Extend: the bridge extends every day');
+// an LG with no bridge: Extend, which closes the panel as it opens LG's Developer Mode app
+r = build({ offline: true, dev: true });
+assert.deepStrictEqual(ids(r), ['screen_off', 'look', 'extend', 'home', 'tv']);
+r.api.gearItems()[2].act();
+assert.deepStrictEqual(r.calls, ['close', 'paint', 'extend']);
 
 // the sleep timer goes round 15, 30, 60, 90, off, from what is running now
 assert.deepStrictEqual([0, 10, 15, 29, 30, 60, 89, 90, 120].map(r.api.nextSleep), [15, 15, 30, 30, 60, 90, 90, 0, 0]);
@@ -119,4 +128,18 @@ assert.strictEqual(at(5, 0, 1), 8);
 assert(/function gearMove\(dx, dy\)/.test(js));
 assert(/kids\("gear-pop", "\.cc-i"\)/.test(js), 'the Magic Remote pointer points at the tiles');
 assert(!/gi = wrapIndex\(gearItems\(\)\.length, dy\)/.test(js));
-console.log('Controls panel tests passed.');
+// the bridge's answers arrive after the panel opened and add tiles (Do Not Disturb, Picture mode): the
+// focus stays on the tile it was on, so OK pressed meanwhile never lands on another one
+(async () => {
+  const q = build({ offline: false });   // the bridge says yes to everything: popups, picture, Bluetooth
+  const before = ids(q);
+  q.api.shown(before);
+  q.api.gi(before.indexOf('screen_off'));   // where it opened
+  const answers = q.api.refreshGear();
+  q.api.gi(before.indexOf('input'));        // the arrows moved before the bridge answered
+  await answers;
+  const after = ids(q);
+  assert(after.length > before.length, 'tiles were added: ' + after.join(','));
+  assert.strictEqual(after[q.api.gi()], 'input', 'the focus is still on Input');
+  console.log('Controls panel tests passed.');
+})().catch((e) => { console.error(e); process.exit(1); });
