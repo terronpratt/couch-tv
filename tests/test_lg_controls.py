@@ -133,6 +133,13 @@ class QuickButton(unittest.TestCase):
         self.assertEqual(config.quick_for({"kind": "lg", "quick": ["input", "controls", "nope"]}), ["input", "controls"])
 
 
+class PanelOrder(unittest.TestCase):
+    def test_the_controls_panel_order_is_kept_with_home_settings(self):
+        out = server.clean_settings({"cc_order": ["lg_wifi", "sleep", "sleep", "Bad id", "x" * 30, 3, "look"]})
+        self.assertEqual(out["cc_order"], ["lg_wifi", "sleep", "look"])
+        self.assertNotIn("cc_order", server.clean_settings({"cc_order": "sleep"}))
+
+
 class ControlsHttp(AioHTTPTestCase):
     async def get_application(self):
         app = web.Application(middlewares=[server.middleware])

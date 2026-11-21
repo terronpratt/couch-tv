@@ -18,7 +18,7 @@ function build(env) {
     ICONS: new Proxy({}, { get: (_, k) => '<' + String(k) + '>' }),
     t: (k, v) => (v ? k + ':' + JSON.stringify(v) : k),
     OFFLINE: env.offline, ON_TV: !!env.onTv,
-    nativeSleep: () => !!env.nativeSleep, nativeInputs: () => false, inputList: () => [], lgControls: () => !!env.lg, lgInputs: () => calls.push('lginputs'), lgRead: () => Promise.resolve({}), lgWifiStatusOn: () => false, lgWifiRead: () => {},
+    nativeSleep: () => !!env.nativeSleep, nativeInputs: () => false, inputList: () => [], lgControls: () => !!env.lg, lgInputs: () => calls.push('lginputs'), lgRead: () => Promise.resolve({}), lgWifiStatusOn: () => false, lgWifiRead: () => {}, ST: env.st || {}, saveSettings: () => calls.push('save'), hintFlash: '', renderHint: () => {}, flash: (m) => calls.push('flash:' + m),
     lgItems: () => (env.lg ? [{ id: 'lg_picture', act: () => calls.push('lgpic') }, { id: 'lg_wifi', act: () => calls.push('wifi') }] : []),
     nativeSettingsScreen: () => !!env.native, nativeScreensaver: () => !!env.screensaver,
     minutesLeft: () => env.minutes || 0, applySleep: (m) => calls.push('sleep:' + m), SLEEP_CHOICES: [15, 30, 60, 90, 0],
@@ -39,7 +39,7 @@ function build(env) {
   s.renderGear = () => { calls.push('render'); apiRef.shown(apiRef.gearItems().map((i) => i.id)); };
   const api = new Function(...names, section +
     '; return { gearItems, nextSleep, gearMove, wrapGear, readDnd, toggleDnd, refreshGear, ccOpenList, openGear, closeGear: typeof closeGear === "function" ? closeGear : null,' +
-    ' sub: function () { return ccSub; }, from: function () { return gearFrom; }, dnd: function () { return dnd; },' +
+    ' sub: function () { return ccSub; }, from: function () { return gearFrom; }, lifted: function () { return ccLift; }, gearHold, ccDrop, dnd: function () { return dnd; },' +
     ' gi: function (v) { if (v !== undefined) gi = v; return gi; }, shown: function (v) { gearShown = v; } };')(...names.map((n) => s[n]));
   apiRef = api;
   if (env.dnd) api.readDnd({ supported: true, paused_until: env.dnd === 'on' ? new Date(Date.now() + 3600e3).toISOString() : null });
@@ -155,8 +155,39 @@ assert.strictEqual(at(5, 0, 1), 8);
   assert.strictEqual(r.api.from(), 'grid', 'the gear tile opens it above the dock');
   assert.strictEqual(r.api.sub(), null, 'opening again shows the tiles, not the last list');
 }
+// a long press of OK picks a tile up; the arrows carry it (one place, a row), OK puts it down and it is kept
+{
+  const st = {};
+  const r = build({ offline: false, st: st, sound: true, dnd: 'off', picture: true, bt: true });
+  const start = ids(r);
+  assert(start.indexOf('home') >= 6, 'enough tiles for two rows: ' + start.join(','));
+  r.api.gi(0);
+  assert.strictEqual(r.api.gearHold(), true);
+  assert.strictEqual(r.api.lifted(), start[0]);
+  assert.strictEqual(r.api.gearMove(-1, 0), false, 'the first place is an end');
+  assert.strictEqual(r.api.gearMove(1, 0), true);
+  assert.strictEqual(ids(r)[1], start[0], 'moved one place right');
+  assert.strictEqual(r.api.gi(), 1, 'the focus goes with it');
+  r.api.wrapGear(1);
+  assert.strictEqual(ids(r)[1], start[0], 'carrying never goes round');
+  assert.strictEqual(r.api.gearMove(0, 1), true);
+  assert.strictEqual(ids(r)[5], start[0], 'down a row is four places');
+  r.api.ccDrop();
+  assert.strictEqual(r.api.lifted(), null);
+  assert(r.calls.includes('save'), 'the order is saved with Home settings');
+  assert.strictEqual(st.cc_order[5], start[0]);
+  // the saved order comes back in a new panel, and tiles it does not name keep their usual order after it
+  const again = build({ offline: false, st: { cc_order: ['look', 'sleep'] }, sound: true, dnd: 'off', picture: true, bt: true });
+  assert.deepStrictEqual(ids(again).slice(0, 2), ['look', 'sleep']);
+  assert.deepStrictEqual(ids(again).filter((x) => x !== 'look' && x !== 'sleep'), start.filter((x) => x !== 'look' && x !== 'sleep'));
+  // Home settings and TV settings along the bottom stay put
+  const f = build({ offline: false });
+  f.api.gi(ids(f).indexOf('home'));
+  assert.strictEqual(f.api.gearHold(), false);
+}
+
 // the list's place counts as a move, so a held arrow never wraps it back to the top (navState)
-assert(/ccSub \? ccSub\.i : -1\]\.join/.test(js), 'navState includes the list position');
+assert(/ccSub \? ccSub\.i : -1, ccLift \|\| ""\]\.join/.test(js), 'navState includes the list position and a lifted tile');
 // the Controls quick button, top right, opens it there
 assert(/if \(q === "controls"\) openGear\("quick"\)/.test(js));
 assert(/var QUICK_ALL = \["controls",/.test(js));

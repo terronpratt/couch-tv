@@ -183,6 +183,10 @@ The controls show only where this TV can do them, whether or not their quick but
   the panel (Back returns to the tiles), and **AirPlay** opens LG's Home Dashboard
   ([LG.md, LG's own controls in the Controls panel](LG.md#lgs-own-controls-in-the-controls-panel)).
 
+To move a tile, hold OK on it: it wiggles, the arrows carry it (left and right a place, up and down a
+row), and OK or Back puts it down. The order is kept with Home settings. Home settings and TV settings
+along the bottom stay where they are.
+
 The **Controls** quick button (the sliders, top right) opens the same panel floating under it. It is on by
 default on an LG; Home settings, Quick buttons, turns it on anywhere.
 

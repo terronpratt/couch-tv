@@ -609,6 +609,11 @@ html[dir="rtl"] .cc-f i { margin-right: 0; margin-left: 1rem; }
 .cc-i.focus i { background: rgba(0, 0, 0, 0.07); }
 .cc-t.on.focus i { background: #111; color: #fff; }
 .cc-i.focus small { color: rgba(0, 0, 0, 0.6); }
+/* a tile picked up with a long press of OK: it wiggles, ringed, while the arrows carry it; the others dim */
+.cc-t.lifted, .cc-t.lifted.focus { transform: scale(1.08); box-shadow: 0 0 0 0.25rem #fff, 0 1.25rem 2.5rem rgba(0, 0, 0, 0.5); animation: wiggle 0.32s ease-in-out infinite alternate; }
+.gear-pop.cc-lifting .cc-i:not(.lifted) { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .cc-t.lifted, .cc-t.lifted.focus { animation: none; } }
+html.lighter .cc-t.lifted { animation: none; }
 /* a list in the panel's place (an LG's picture modes, its inputs): one row each, the chosen one ticked */
 .cc-list { margin: -0.1875rem 0; }
 .cc-r {

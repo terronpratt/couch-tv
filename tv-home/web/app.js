@@ -4521,7 +4521,7 @@
   function arrowAgain(p, dir, now, repeat) { return !!(repeat || (p && p.dir === dir && now - p.last < 1000)); }
   function navState() {
     return [zone, g, s, pi, qi, npI, menuI, pmi, gi, amI, smI, ai, inI, ambI, expanded, !!lift, plift,
-      SET.col, SET.sec, SET.ri, !!SET.lift, !!SET.sub, SET.peeks || 0, ccSub ? ccSub.i : -1].join("|");   // peeks: a scroll with no row to move to is a move, not an end
+      SET.col, SET.sec, SET.ri, !!SET.lift, !!SET.sub, SET.peeks || 0, ccSub ? ccSub.i : -1, ccLift || ""].join("|");   // peeks: a scroll with no row to move to is a move, not an end
   }
   // where a list of n entries goes round to: forwards to the first, backwards to the last
   function wrapIndex(n, d) { return d > 0 ? 0 : Math.max(0, n - 1); }
@@ -4656,6 +4656,7 @@
     if (zone === "settings") { setBack(); return; }
     if (zone === "smart") { closeSmart(); paintFocus(); return; }
     if (zone === "gear") {
+      if (ccLift) { ccDrop(); return; }   // Back puts a picked-up tile down where it is
       if (ccSub) { ccSub = null; renderGear(); return; }   // Back from a list: the panel's tiles again
       closeGear(); paintFocus(); return;
     }
@@ -4686,7 +4687,8 @@
   function hold() {
     touched = true;
     if (zone === "settings") return setHold();
-    if (zone === "gear" || zone === "smart" || zone === "updask" || zone === "inputs" || zone === "shelfmenu") return false;
+    if (zone === "gear") return gearHold();
+    if (zone === "smart" || zone === "updask" || zone === "inputs" || zone === "shelfmenu") return false;
     if (lift) { dropLift(); return true; }
     if (zone === "pmenu") {
       if (plift) dropPeople();
@@ -4703,6 +4705,7 @@
     if (zone === "settings") { setActivate(); return; }
     if (zone === "smart") { window.smartHome.ok(); return; }
     if (zone === "gear") {
+      if (ccLift) { ccDrop(); return; }   // OK puts a picked-up tile down
       if (ccSub) { var row = ccSub.rows[ccSub.i]; if (row) row.fn(); return; }
       var gIt = gearItems()[gi]; if (gIt) gIt.act(); return;
     }
@@ -4803,6 +4806,9 @@
   // goes back to; "grid" for the gear tile and the Settings key. ccSub: a list shown in the panel's place
   // (an LG's picture mode, say): {title, rows: [{label, sub, on, icon, fn}], i}; Back returns to the tiles.
   var gearFrom = "grid", ccSub = null;
+  // ccLift: the id of a tile picked up with a long press of OK, to move it around the grid (OK or Back puts
+  // it down). The order is kept in Home settings (ST.cc_order), so the phone and a cleared TV keep it too.
+  var ccLift = null;
   function ccOpenList(title, rows, i) { ccSub = { title: title, rows: rows, i: i || 0 }; renderGear(); }
   // Do Not Disturb holds an LG's pop-ups over other apps (bridge/lg.py popup), read from the bridge each
   // time the panel opens: {supported, until (ms or null), busy}
@@ -4853,10 +4859,57 @@
     if (nativeScreensaver()) items.push({ id: "screensaver", ic: ICONS.screensaver, ti: t("quick_screensaver"), act: ccClose(startScreensaver) });
     // LG's Developer Mode Extend, only with no bridge: with one, the bridge extends it every day
     if (OFFLINE && devOn()) items.push({ id: "extend", ic: ICONS.devmode, ti: t(devBusy ? "dev_extending" : "dev_extend"), act: ccClose(devExtend) });
+    items = ccOrdered(items);
     items.push({ id: "home", foot: true, ic: ICONS.sliders, ti: t("gear_home"), sub: updReady() ? t("upd_gear", { v: UPD.latest, c: UPD.current || "" }) : "", act: openSettings });
     items.push({ id: "tv", foot: true, ic: ICONS.gear, ti: t("gear_tv"), act: openTvSettings });
     return items;
   }
+  // the tiles in the order someone arranged them (ST.cc_order): those first, in that order, then any not in it
+  // (new, or a tile this TV did not show then) in their usual place among themselves
+  function ccOrdered(items) {
+    var order = Array.isArray(ST.cc_order) ? ST.cc_order : [];
+    if (!order.length) return items;
+    var rank = function (it) { var i = order.indexOf(it.id); return i < 0 ? order.length : i; };
+    return items.map(function (it, i) { return { it: it, i: i }; })
+      .sort(function (a, b) { return rank(a.it) - rank(b.it) || a.i - b.i; })
+      .map(function (x) { return x.it; });
+  }
+  // a long press of OK on a tile picks it up (Home settings and TV settings along the bottom stay put)
+  function gearHold() {
+    if (ccSub) return false;
+    if (ccLift) { ccDrop(); return true; }
+    var it = gearItems()[gi];
+    if (!it || it.foot) return false;
+    ccLift = it.id;
+    hintFlash = t("cc_lift_hint"); renderHint();
+    renderGear();
+    return true;
+  }
+  // the arrows carry the picked-up tile: left and right one place, up and down a row, inside the grid
+  function ccCarry(dx, dy) {
+    var items = gearItems(), ids = [], nt;
+    for (nt = 0; nt < items.length && !items[nt].foot; nt++) ids.push(items[nt].id);
+    var from = ids.indexOf(ccLift);
+    if (from < 0) { ccLift = null; return false; }
+    var to = dy ? from + dy * CC_COLS : from + dx;
+    if (to < 0 || to >= ids.length) return false;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    // ids this TV does not show now keep their place at the end, so another TV's arrangement survives
+    var old = Array.isArray(ST.cc_order) ? ST.cc_order : [];
+    ST.cc_order = ids.concat(old.filter(function (x) { return ids.indexOf(x) < 0; })).slice(0, 40);
+    gi = to;
+    renderGear();
+    return true;
+  }
+  function ccDrop() {
+    if (!ccLift) return;
+    ccLift = null;
+    hintFlash = ""; renderHint();
+    saveSettings();
+    if (zone === "gear") renderGear();
+    flash(t("saved"));
+  }
+
   // Do Not Disturb: on for two hours (it always runs out), or off again
   function toggleDnd() {
     if (dnd.busy) return;
@@ -4906,6 +4959,7 @@
   // The arrows in the panel: a grid of CC_COLS columns, then the row of two along the bottom.
   // Returns false at an edge, so a single press there can go round (wrapGear).
   function gearMove(dx, dy) {
+    if (ccLift) return ccCarry(dx, dy);
     if (ccSub) {   // a list: up and down only
       var j = Math.max(0, Math.min(ccSub.rows.length - 1, ccSub.i + dy));
       if (!dy || j === ccSub.i) return false;
@@ -4937,6 +4991,7 @@
   }
   // a single press at the top or the bottom goes round to the other end
   function wrapGear(dy) {
+    if (ccLift) return;   // carrying a tile: the ends stay the ends
     if (ccSub) { ccSub.i = dy > 0 ? 0 : ccSub.rows.length - 1; renderGear(); return; }
     var items = gearItems(), n = items.length, nt = 0;
     while (nt < n && !items[nt].foot) nt++;
@@ -4965,7 +5020,7 @@
     var html = '<div class="cc-h"><i>' + ICONS.sliders + "</i><b>" + esc(t("cc_title")) + '</b></div><div class="cc-grid">', foot = false;
     items.forEach(function (it, i) {
       if (it.foot && !foot) { html += '</div><div class="cc-foot">'; foot = true; }
-      var cls = "cc-i " + (it.foot ? "cc-f" : "cc-t") + (it.on ? " on" : "") + (i === gi ? " focus" : "");
+      var cls = "cc-i " + (it.foot ? "cc-f" : "cc-t") + (it.on ? " on" : "") + (i === gi ? " focus" : "") + (it.id === ccLift ? " lifted" : "");
       var role = it.on !== undefined ? ' role="menuitemcheckbox" aria-checked="' + (it.on ? "true" : "false") + '"' : ' role="menuitem"';
       html += '<div class="' + cls + '" id="cc-' + it.id + '"' + role + "><i>" + it.ic + "</i><span><b>" + esc(it.ti) + "</b>" +
         (it.sub ? "<small>" + esc(it.sub) + "</small>" : "") + "</span></div>";
@@ -4973,6 +5028,7 @@
     pop.innerHTML = html + "</div>";
     pop.classList.remove("ask");
     pop.classList.add("on", "cc");
+    pop.classList.toggle("cc-lifting", !!ccLift);
     document.documentElement.classList.add("gearing");
     placeGear(pop);
   }
@@ -5009,7 +5065,8 @@
     }
   }
   function closeGear() {
-    $("gear-pop").classList.remove("on", "cc");
+    if (ccLift) ccDrop();
+    $("gear-pop").classList.remove("on", "cc", "cc-lifting");
     document.documentElement.classList.remove("gearing");
     ccSub = null;
     if (zone === "gear") zone = gearFrom === "quick" ? "quick" : "grid";
@@ -6592,6 +6649,7 @@
     }
     if (p.zone === "menu") { if (menuI === p.i) return false; menuI = p.i; renderMenu(); return true; }
     if (p.zone === "gear") {
+      if (ccLift) return false;   // carrying a tile: the pointer does not move the focus off it
       if (ccSub) { if (ccSub.i === p.i) return false; ccSub.i = p.i; renderGear(); return true; }
       if (gi === p.i) return false; gi = p.i; renderGear(); return true;
     }
