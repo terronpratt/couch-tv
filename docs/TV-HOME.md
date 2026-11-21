@@ -183,9 +183,9 @@ The controls show only where this TV can do them, whether or not their quick but
   the panel (Back returns to the tiles), and **AirPlay** opens LG's Home Dashboard
   ([LG.md, LG's own controls in the Controls panel](LG.md#lgs-own-controls-in-the-controls-panel)).
 
-Hold OK on a tile for **Move** or **Hide**. Move: it wiggles, the arrows carry it (left and right a place,
-up and down a row), and OK or Back puts it down. Hide takes it out of the panel; **Home settings, Controls
-panel** lists every control with a tick, to bring one back or hide others. The order and what is hidden are
+Hold OK on a tile to move it: it wiggles, the arrows carry it (left and right a place, up and down a row),
+and OK or Back puts it down. **Home settings, Controls panel** lists every control with a tick: untick one to
+hide it, tick it to bring it back. The order and what is hidden are
 kept with Home settings. Home settings and TV settings along the bottom always stay.
 
 The **Controls** quick button (the sliders, top right) opens the same panel floating under it. It is on by

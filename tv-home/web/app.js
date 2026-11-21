@@ -4890,26 +4890,17 @@
     screensaver: "quick_screensaver", extend: "dev_extend", lg_picture: "lg_picture", lg_sound: "lg_sound",
     lg_soundout: "lg_soundout", lg_wifi: "lg_wifi", lg_airplay: "lg_airplay" };
   function ccName(id) { return CC_NAMES[id] ? t(CC_NAMES[id]) : id; }
-  // a long press of OK on a tile: Move or Hide, as a short list in the panel (Home settings and TV settings
-  // along the bottom stay put)
+  // a long press of OK on a tile picks it up straight away (a Move or Hide question first was one press too
+  // many on the TV); hiding is in Home settings, Controls panel. Home settings and TV settings stay put.
   function gearHold() {
     if (ccSub) return false;
     if (ccLift) { ccDrop(); return true; }
     var it = gearItems()[gi];
     if (!it || it.foot) return false;
-    var id = it.id;
-    ccOpenList(ccName(id), [
-      { label: t("cc_move"), sub: t("cc_lift_hint"), icon: ICONS.updown, fn: function () { ccSub = null; ccLift = id; ccNote = ""; renderGear(); } },
-      { label: t("cc_hide"), sub: t("cc_hide_sub"), icon: ICONS.screen_off, fn: function () { ccSub = null; ccHide(id); } }
-    ], 0);
+    ccLift = it.id;
+    ccNote = "";
+    renderGear();
     return true;
-  }
-  function ccHide(id) {
-    var h = ccHidden().slice();
-    if (h.indexOf(id) < 0) h.push(id);
-    ST.cc_hidden = h.slice(0, 40);
-    saveSettings();
-    ccSay(t("cc_hidden_note"));
   }
   // a line in the panel's header for a moment
   function ccSay(text) {
@@ -6756,7 +6747,31 @@
       box.scrollTop += d;
       box.style.scrollBehavior = "";
     }, { passive: false });
+    // A long press of OK with the Magic Remote's pointer showing comes as a mouse press, not a key (seen on an
+    // OLED65CX: a 2 s press was mousedown, mouseup and click, and no key at all), so a held OK only ever
+    // clicked. Held HOLD_MS over something, it is the same hold as a held OK key (pick up a Controls panel
+    // tile, an app's menu on the dock), and the click it ends with is swallowed.
+    var mouseHoldTimer = null, mouseHeld = false;
+    document.addEventListener("mousedown", function (e) {
+      clearTimeout(mouseHoldTimer);
+      mouseHeld = false;
+      if (e.button !== 0 || screenOffActive || kidsOn()) return;
+      var p = pointAt(e.target);
+      if (!p || (p.zone === "settings" && p.sec !== undefined)) return;
+      mouseHoldTimer = setTimeout(function () {
+        touched = true;
+        pointTo(p, true);
+        mouseHeld = hold();
+        if (mouseHeld) resetIdlePhoto();
+      }, HOLD_MS);
+    });
+    document.addEventListener("mouseup", function () { clearTimeout(mouseHoldTimer); });
     document.addEventListener("click", function (e) {
+      if (mouseHeld) {   // the end of a held press: the hold already happened
+        mouseHeld = false;
+        e.preventDefault();
+        return;
+      }
       if (screenOffActive) {
         e.preventDefault();
         e.stopPropagation();
