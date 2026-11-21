@@ -75,7 +75,7 @@
   // no made up town. The weather tiles ask for a town instead (widgets.js noWx), never a sample place.
   var WX_NONE = { lat: null, lon: null, place: "", timezone: "auto" };
   var WXCFG = WX_NONE;
-  var QUICK_ALL = ["sleep", "picture", "look", "soundscape", "screen_off", "headphones", "input", "bluetooth", "network", "tvsettings", "screensaver", "extend"];
+  var QUICK_ALL = ["controls", "sleep", "picture", "look", "soundscape", "screen_off", "headphones", "input", "bluetooth", "network", "tvsettings", "screensaver", "extend"];
   // The most personal photos this TV keeps (also MAX_PHOTOS in bridge/server.py and MainActivity.kt).
   var MAX_PHOTOS = 50;
   var ON_TV = false;   // served by the on-TV app (config "mode"), which can open the TV's own settings screens
@@ -506,7 +506,9 @@
     var mine = TV_ID || CFG.default_tv;
     TVCFG = (CFG.tvs || []).filter(function (t) { return t.id === mine; })[0] || (CFG.tvs || [])[0] || {};
     // no "quick" from an older bridge: the sleep timer, and the picture switch where the TV has one
-    QUICK = (Array.isArray(ST.quick) ? ST.quick : TVCFG.quick || ["sleep", "picture"])
+    // an LG starts with the Controls button too, last so it sits in the corner: its own picture, sound and
+    // inputs are in the panel
+    QUICK = (Array.isArray(ST.quick) ? ST.quick : TVCFG.quick || ["sleep", "picture"].concat((TV && TV.lgPages) || window.MOCK_LG ? ["controls"] : []))
       .filter(function (q, i, a) { return QUICK_ALL.indexOf(q) >= 0 && a.indexOf(q) === i; });
     THEME = (Q.match(/[?&]theme=([a-z]+)/) || [])[1] || lookSetting();
     if (THEME !== "classic" && THEME !== "oled" && THEME !== "loop") THEME = "night";
@@ -2539,6 +2541,7 @@
   document.addEventListener("webOSRelaunch", devResume);
   function quickVisible() {
     return QUICK.filter(function (q) {
+      if (q === "controls") return true;
       if (q === "sleep") return !OFFLINE || nativeSleep();
       if (q === "picture") return !OFFLINE && picShown;
       if (q === "look") return true;
@@ -2577,7 +2580,9 @@
     var m = minutesLeft();
     vis.forEach(function (q) {
       var el = $("q-" + q);
-      if (q === "sleep") {
+      if (q === "controls") {
+        el.innerHTML = ICONS.sliders + "<span>" + esc(t("cc_title")) + "</span>";
+      } else if (q === "sleep") {
         // Loop: the minutes left replace the glyph, in the accent (app.css .qmin)
         el.innerHTML = (LOOP && m ? '<b class="qmin">' + m + "</b>" : ICONS.moon) + "<span>" + esc(m ? t(NIGHT ? "off_in_night" : "off_in", { m: m }) : t("sleep_timer")) + "</span>";
         el.classList.toggle("set", !!m);
@@ -2876,7 +2881,6 @@
     var it = inItems[inI];
     closeInputMenu();
     if (!it) return;
-    if (it.act === "pick") { it.fn(); return; }
     if (it.act === "input") {
       var done = false;
       try { done = !!(TV && TV.openInput && TV.openInput(it.id)); } catch (e) {}
@@ -2885,21 +2889,12 @@
     }
     openSettingsScreen(it.act);
   }
-  // ---------------- LG's own controls as tiles (an LG with the bridge) ----------------
-  // lg/app/webos.js lists them with the apps ("lg:picture" and so on), so they arrange, move to the dock
-  // and tuck behind More apps like any app. Picture mode, sound mode and the sound output open a short
-  // list in the Input menu's place; the bridge changes them (/api/lg/controls). LG gives no way to read
-  // the picture or sound mode, so the list marks the one couch-tv set last; the sound output is read.
-  // LG keeps a picture mode for each input, so this one is for the apps (couch-tv's own input).
-  var LG_TILES = {
-    "lg:inputs": { ic: "input", ti: "input" },
-    "lg:picture": { ic: "picture", ti: "lg_picture" },
-    "lg:sound": { ic: "note", ti: "lg_sound" },
-    "lg:soundout": { ic: "soundscape", ti: "lg_soundout" },
-    "lg:sleep": { ic: "moon", ti: "sleep_timer" },
-    "lg:wifi": { ic: "network", ti: "lg_wifi" },
-    "lg:airplay": { ic: "airplay", ti: "lg_airplay" }
-  };
+  // ---------------- LG's own controls, in the Controls panel (an LG) ----------------
+  // With the bridge: Picture mode, Sound mode, Sound out and Input open a short list inside the panel (ccSub,
+  // below), and the bridge changes them (/api/lg/controls). LG gives no way to read the picture or sound
+  // mode, so their lists tick the one couch-tv set last; the sound output is read. LG keeps a picture mode
+  // for each input, and this one is for what is in front (couch-tv: the apps). Wi-Fi and AirPlay open LG's
+  // own pages, with or without the bridge (lg/app/webos.js).
   // LG's setting names, in words (several share one: LG calls the sound and picture "Standard" differently)
   var LG_WORDS = {
     vivid: "lgm_vivid", normal: "lgm_standard", standard: "lgm_standard", eco: "lgm_eco", cinema: "lgm_cinema",
@@ -2910,7 +2905,8 @@
   };
   var lgState = { inputs: [], sound_output: null, picture_mode: null, sound_mode: null,
     picture_modes: [], sound_modes: [], sound_outputs: [] };
-  function lgControls() { return !OFFLINE && !!(TV && TV.lgControls); }
+  function lgControls() { return !OFFLINE && !!((TV && TV.lgControls) || window.MOCK_LG); }
+  function lgPages() { return lgControls() || !!(TV && TV.lgPages); }
   function lgWord(v) { return LG_WORDS[v] ? t(LG_WORDS[v]) : v; }
   function lgRead() {
     return api("GET", "/api/lg/controls", null, 8000).then(function (j) {
@@ -2928,59 +2924,67 @@
       return { id: hdmi || !x.app_id ? x.id : x.app_id, label: x.label, type: hdmi ? "hdmi" : "other", devices: x.devices || [] };
     });
   }
-  function lgTile(pkg) {
-    if (pkg === "lg:sleep") {
-      var m = nextSleep(minutesLeft());
-      applySleep(m);
-      flash(m ? t("off_in", { m: m }) : t("timer_off"));
-      return;
+  // the panel's LG tiles, after Input (gearItems)
+  function lgItems() {
+    var items = [];
+    if (lgControls()) {
+      items.push({ id: "lg_picture", ic: ICONS.picture, ti: t("lg_picture"), sub: lgState.picture_mode ? lgWord(lgState.picture_mode) : "",
+        act: function () { lgList("lg_picture", "picture_mode", "lg_last_set"); } });
+      items.push({ id: "lg_sound", ic: ICONS.note, ti: t("lg_sound"), sub: lgState.sound_mode ? lgWord(lgState.sound_mode) : "",
+        act: function () { lgList("lg_sound", "sound_mode", "lg_last_set"); } });
+      items.push({ id: "lg_soundout", ic: ICONS.soundscape, ti: t("lg_soundout"), sub: lgState.sound_output ? lgWord(lgState.sound_output) : "",
+        act: function () { lgList("lg_soundout", "sound_output", "lg_on_now"); } });
     }
-    if (pkg === "lg:airplay") {   // LG keeps AirPlay and HomeKit in Home Dashboard; its own AirPlay app is only a black screen
-      lgOpen("com.webos.app.homeconnect");
-      return;
+    if (lgPages()) {
+      items.push({ id: "lg_wifi", ic: ICONS.network, ti: t("lg_wifi"), act: ccClose(lgWifi) });
+      // LG keeps AirPlay and HomeKit in Home Dashboard; its own AirPlay app is only the black screen a phone casts to
+      items.push({ id: "lg_airplay", ic: ICONS.airplay, ti: t("lg_airplay"), act: ccClose(function () { lgOpen("com.webos.app.homeconnect"); }) });
     }
-    if (pkg === "lg:wifi") {
-      api("POST", "/api/lg/wifi", {}).catch(function () { lgOpen("lg:wifi"); });
-      return;
-    }
-    var el = gridEls[g];
-    if (el) el.classList.add("busy");
-    lgRead().then(function () {
-      if (el) el.classList.remove("busy");
-      if (pkg === "lg:inputs") {
-        if (lgState.inputs.length) openInputMenu(lgInputList());
-        else openInputs();
-        return;
-      }
-      if (pkg === "lg:soundout") lgPick("lg_soundout", "sound_output", lgState.sound_outputs, lgState.sound_output, "lg_on_now");
-      else if (pkg === "lg:picture") lgPick("lg_picture", "picture_mode", lgState.picture_modes, lgState.picture_mode, "lg_last_set");
-      else if (pkg === "lg:sound") lgPick("lg_sound", "sound_mode", lgState.sound_modes, lgState.sound_mode, "lg_last_set");
-    }, function (e) {
-      if (el) el.classList.remove("busy");
-      if (pkg === "lg:inputs") { openInputs(); return; }
-      status(tBridge(e.key, e.vars, e.message));
-    });
+    return items;
   }
-  // a short list of LG's values for one setting, the current (or last set) one first in focus and ticked
-  function lgPick(what, field, values, current, mark) {
-    if (!values || !values.length) return;
-    var icon = ICONS[LG_TILES["lg:" + { sound_output: "soundout", picture_mode: "picture", sound_mode: "sound" }[field]].ic];
-    inItems = values.map(function (v) {
-      return { act: "pick", icon: v === current ? ICONS.check : icon, label: lgWord(v), sub: v === current ? t(mark) : "",
-        fn: function () { lgSet(what, field, v); } };
-    });
-    inFrom = zone === "grid" ? "grid" : "quick";
-    inI = Math.max(0, values.indexOf(current));
-    zone = "inputs";
-    renderInputMenu();
+  // Input on an LG with the bridge: LG's own inputs as a list in the panel; OK switches and closes it
+  function lgInputs() {
+    var open = function () {
+      var list = lgInputList();
+      if (!list.length) { ccClose(openInputs)(); return; }
+      ccOpenList(t("input"), list.map(function (x) {
+        return { label: x.label, sub: (x.devices || []).join(", "), icon: ICONS.input,
+          fn: ccClose(function () {
+            var done = false;
+            try { done = !!(TV && TV.openInput && TV.openInput(x.id)); } catch (e) {}
+            if (!done) note(t("opening", { title: x.label }));
+          }) };
+      }), 0);
+    };
+    if (lgState.inputs.length) open(); else lgRead().then(open, function () { ccClose(openInputs)(); });
   }
-  function lgSet(what, field, value) {
+  // a list of LG's values for one setting in the panel, the current (or last set) one ticked and in focus
+  function lgList(title, field, mark) {
+    var open = function () {
+      var values = lgState[field + "s"] || [], current = lgState[field];
+      if (!values.length) return;
+      ccOpenList(t(title), values.map(function (v) {
+        return { label: lgWord(v), sub: v === current ? t(mark) : "", on: v === current,
+          fn: function () { ccSub = null; renderGear(); lgSet(title, field, v); } };
+      }), Math.max(0, values.indexOf(current)));
+    };
+    if ((lgState[field + "s"] || []).length) open();
+    else lgRead().then(open, function (e) { note(tBridge(e.key, e.vars, e.message)); });
+  }
+  function lgSet(title, field, value) {
     var body = {};
     body[field] = value;
     api("POST", "/api/lg/controls", body, 10000).then(function (j) {
       if (field in j) lgState[field] = j[field];
-      flash(t("lg_now_set", { what: t(what), name: lgWord(value) }));
-    }, function (e) { status(tBridge(e.key, e.vars, e.message)); });
+      flash(t("lg_now_set", { what: t(title), name: lgWord(value) }));
+      if (zone === "gear" && !ccSub) renderGear();
+    }, function (e) { note(tBridge(e.key, e.vars, e.message)); });
+  }
+  // LG's Wi-Fi page: the bridge opens Settings and presses the keys the rest of the way; without it, webos.js
+  // opens Settings on Connection
+  function lgWifi() {
+    if (lgControls()) api("POST", "/api/lg/wifi", {}).catch(function () { lgOpen("lg:wifi"); });
+    else lgOpen("lg:wifi");
   }
   // an LG app or page (webos.js opens it on the TV; the bridge when that cannot)
   function lgOpen(id) {
@@ -3012,7 +3016,8 @@
   }
   function quickAction() {
     var q = quickVisible()[qi];
-    if (q === "sleep") openMenu();
+    if (q === "controls") openGear("quick");
+    else if (q === "sleep") openMenu();
     else if (q === "picture") togglePicture();
     else if (q === "look") toggleLook();
     else if (q === "soundscape") cycleSoundscape();
@@ -3687,7 +3692,7 @@
   // Quit app / Restart app: the bridge force stops the app (restart also opens it again on what was playing).
   // Restart says what it is doing at once, since it takes a few seconds; Quit says so when it is done.
   function bridgeCanStop(a) {
-    return !OFFLINE && !PREVIEW && a.package && a.package !== "app.couchtv.launcher" && !LG_TILES[a.package] && data.bridge !== false;
+    return !OFFLINE && !PREVIEW && a.package && a.package !== "app.couchtv.launcher" && data.bridge !== false;
   }
   function stopApp(a, path, body, doneKey, failKey, early) {
     if (early) flash(t(doneKey, { name: a.name }));
@@ -3928,7 +3933,6 @@
     else if (it.kind === "gear") face = '<div class="face tool">' + ICONS.gear + "</div>";
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
-    else if (LG_TILES[it.package]) face = '<div class="face tool">' + ICONS[LG_TILES[it.package].ic] + "</div>";
     else if (DOCK_BANNERS && it.banner) face = '<div class="face banner"><img src="' + esc(it.banner) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else if (iconUrl(it.package)) face = '<div class="face"><img src="' + esc(iconUrl(it.package)) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else face = '<div class="face word">' + esc(it.name) + "</div>";
@@ -3981,7 +3985,6 @@
     else if (it.kind === "gear") face = '<div class="face tool">' + ICONS.gear + "</div>";
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
-    else if (LG_TILES[it.package]) face = '<div class="face tool">' + ICONS[LG_TILES[it.package].ic] + "</div>";
     else if (it.banner) face = '<div class="face"><img src="' + esc(it.banner) + '" alt="" decoding="async"></div>';
     else if (iconUrl(it.package)) face = '<div class="face icon" style="background:' + esc(it.colour || "#2a2a30") + '"><img src="' + esc(iconUrl(it.package)) + '" alt=""></div>';
     else face = '<div class="face word" style="background:' + esc(it.colour || "#2a2a30") + '">' + esc(it.name) + "</div>";
@@ -4217,7 +4220,12 @@
     renderHint();
     slideDock();
     if (npVisible()) renderNp();   // its buttons carry the focus only while zone is "np"
-    if (zone === "gear") { if (gridEls[g]) gridEls[g].classList.add("focus"); renderGear(); return; }
+    if (zone === "gear") {
+      var gAt = gearFrom === "quick" ? quickEls[qi] : gridEls[g];
+      if (gAt) gAt.classList.add("focus");
+      renderGear();
+      return;
+    }
     if (zone === "appmenu") { if (gridEls[g]) gridEls[g].classList.add("focus"); renderAppMenu(); return; }
     if (zone === "shelfmenu") { if (shelfEls[s]) shelfEls[s].classList.add("focus"); renderShelfMenu(); return; }
     if (zone === "updask") { renderAsk(); return; }
@@ -4485,7 +4493,7 @@
   function arrowAgain(p, dir, now, repeat) { return !!(repeat || (p && p.dir === dir && now - p.last < 1000)); }
   function navState() {
     return [zone, g, s, pi, qi, npI, menuI, pmi, gi, amI, smI, ai, inI, ambI, expanded, !!lift, plift,
-      SET.col, SET.sec, SET.ri, !!SET.lift, !!SET.sub, SET.peeks || 0].join("|");   // peeks: a scroll with no row to move to is a move, not an end
+      SET.col, SET.sec, SET.ri, !!SET.lift, !!SET.sub, SET.peeks || 0, ccSub ? ccSub.i : -1].join("|");   // peeks: a scroll with no row to move to is a move, not an end
   }
   // where a list of n entries goes round to: forwards to the first, backwards to the last
   function wrapIndex(n, d) { return d > 0 ? 0 : Math.max(0, n - 1); }
@@ -4619,7 +4627,10 @@
     }
     if (zone === "settings") { setBack(); return; }
     if (zone === "smart") { closeSmart(); paintFocus(); return; }
-    if (zone === "gear") { closeGear(); paintFocus(); return; }
+    if (zone === "gear") {
+      if (ccSub) { ccSub = null; renderGear(); return; }   // Back from a list: the panel's tiles again
+      closeGear(); paintFocus(); return;
+    }
     if (zone === "appmenu") { closeAppMenu(); paintFocus(); return; }
     if (zone === "shelfmenu") { closeShelfMenu(); paintFocus(); return; }
     if (zone === "updask") { answerAsk(false); return; }   // BACK counts as "I'll check myself"
@@ -4663,7 +4674,10 @@
     touched = true;
     if (zone === "settings") { setActivate(); return; }
     if (zone === "smart") { window.smartHome.ok(); return; }
-    if (zone === "gear") { var gIt = gearItems()[gi]; if (gIt) gIt.act(); return; }
+    if (zone === "gear") {
+      if (ccSub) { var row = ccSub.rows[ccSub.i]; if (row) row.fn(); return; }
+      var gIt = gearItems()[gi]; if (gIt) gIt.act(); return;
+    }
     if (zone === "appmenu") { doAppMenu(); return; }
     if (zone === "shelfmenu") { doShelfMenu(); return; }
     if (zone === "updask") { answerAsk(ai === 0); return; }
@@ -4740,7 +4754,6 @@
         .then(function () { el.classList.remove("busy"); });
       return;
     }
-    if (LG_TILES[a.package]) { opened(a.package); lgTile(a.package); return; }
     opened(a.package);
     if (TV && TV.launch(a.package)) return;
     api("POST", "/api/launch", { app: a.id || a.package }).catch(function (e) { status(tBridge(e.key, e.vars, e.message)); });
@@ -4758,6 +4771,11 @@
   // their screen. Android keeps Wi-Fi and Bluetooth to its own screens on Android TV 10 and newer, so those
   // two open them rather than switching anything.
   var gi = 0, CC_COLS = 4, gearShown = [];   // gearShown: the tiles' ids as last drawn
+  // gearFrom: "quick" when the Controls quick button (top right) opened it, which it then floats under and
+  // goes back to; "grid" for the gear tile and the Settings key. ccSub: a list shown in the panel's place
+  // (an LG's picture mode, say): {title, rows: [{label, sub, on, icon, fn}], i}; Back returns to the tiles.
+  var gearFrom = "grid", ccSub = null;
+  function ccOpenList(title, rows, i) { ccSub = { title: title, rows: rows, i: i || 0 }; renderGear(); }
   // Do Not Disturb holds an LG's pop-ups over other apps (bridge/lg.py popup), read from the bridge each
   // time the panel opens: {supported, until (ms or null), busy}
   var dnd = { supported: false, until: null, busy: false }, DND_MINUTES = 120;
@@ -4790,8 +4808,9 @@
         act: toggleDnd });
     }
     if (!OFFLINE || nativeInputs() || inputList().length) {
-      items.push({ id: "input", ic: ICONS.input, ti: t("input"), act: ccClose(openInputs) });
+      items.push({ id: "input", ic: ICONS.input, ti: t("input"), act: lgControls() ? lgInputs : ccClose(openInputs) });
     }
+    items = items.concat(lgItems());
     if (!OFFLINE && picShown) {
       items.push({ id: "picture", ic: ICONS.picture, ti: picLabel(), act: function () { togglePicture(); renderGear(); } });
     }
@@ -4841,12 +4860,16 @@
     // it is on when they arrive (as last drawn), even if the arrows moved it meanwhile
     return Promise.all(jobs).then(function () {
       if (zone !== "gear") return;
-      var keepId = gearShown[gi], items = gearItems();
-      for (var i = 0; i < items.length; i++) if (items[i].id === keepId) { gi = i; break; }
+      if (!ccSub) {
+        var keepId = gearShown[gi], items = gearItems();
+        for (var i = 0; i < items.length; i++) if (items[i].id === keepId) { gi = i; break; }
+      }
       renderGear();
     });
   }
-  function openGear() {
+  function openGear(from) {
+    gearFrom = from === "quick" ? "quick" : "grid";
+    ccSub = null;
     zone = "gear"; gi = 0;
     renderGear();
     refreshGear();
@@ -4854,6 +4877,13 @@
   // The arrows in the panel: a grid of CC_COLS columns, then the row of two along the bottom.
   // Returns false at an edge, so a single press there can go round (wrapGear).
   function gearMove(dx, dy) {
+    if (ccSub) {   // a list: up and down only
+      var j = Math.max(0, Math.min(ccSub.rows.length - 1, ccSub.i + dy));
+      if (!dy || j === ccSub.i) return false;
+      ccSub.i = j;
+      renderGear();
+      return true;
+    }
     var items = gearItems(), n = items.length, nt = 0;
     while (nt < n && !items[nt].foot) nt++;
     var foot = gi >= nt, before = gi;
@@ -4878,6 +4908,7 @@
   }
   // a single press at the top or the bottom goes round to the other end
   function wrapGear(dy) {
+    if (ccSub) { ccSub.i = dy > 0 ? 0 : ccSub.rows.length - 1; renderGear(); return; }
     var items = gearItems(), n = items.length, nt = 0;
     while (nt < n && !items[nt].foot) nt++;
     if (dy > 0 && gi >= nt) gi = 0;
@@ -4898,6 +4929,7 @@
   }
   function renderGear() {
     var pop = $("gear-pop");
+    if (ccSub) { renderGearList(pop); return; }
     var items = gearItems();
     if (gi >= items.length) gi = items.length - 1;
     gearShown = items.map(function (it) { return it.id; });
@@ -4913,9 +4945,34 @@
     pop.classList.remove("ask");
     pop.classList.add("on", "cc");
     document.documentElement.classList.add("gearing");
+    placeGear(pop);
+  }
+  // a list in the panel's place, under a header that says what it is for
+  function renderGearList(pop) {
+    var html = '<div class="cc-h"><i>' + ICONS.sliders + "</i><b>" + esc(ccSub.title) + '</b></div><div class="cc-list">';
+    ccSub.rows.forEach(function (r, i) {
+      html += '<div class="cc-i cc-r' + (r.on ? " on" : "") + (i === ccSub.i ? " focus" : "") + '" role="menuitemradio" aria-checked="' + (r.on ? "true" : "false") +
+        '"><i>' + (r.on ? ICONS.check : r.icon || "") + "</i><span><b>" + esc(r.label) + "</b>" + (r.sub ? "<small>" + esc(r.sub) + "</small>" : "") + "</span></div>";
+    });
+    pop.innerHTML = html + "</div>";
+    pop.classList.remove("ask");
+    pop.classList.add("on", "cc");
+    document.documentElement.classList.add("gearing");
+    placeGear(pop);
+  }
+  function placeGear(pop) {
+    var rem = innerWidth / 120;
+    // under the Controls quick button, at the top right (top left right to left), inside the safe area
+    var q = gearFrom === "quick" ? quickEls[qi] : null;
+    if (q) {
+      var qb = q.getBoundingClientRect(), pw = pop.offsetWidth, rtl = document.documentElement.dir === "rtl";
+      pop.style.left = Math.max(5 * rem, Math.min(innerWidth - pw - 5 * rem, rtl ? qb.left : qb.right - pw)) + "px";
+      pop.style.top = Math.max(3.75 * rem, Math.min(innerHeight - pop.offsetHeight - 3.75 * rem, qb.bottom + 1.25 * rem)) + "px";
+      return;
+    }
     // above the gear tile (wherever the focus is, so the Settings key always opens it in the same place),
     // kept inside the screen's safe area
-    var el = gridEls[gearAnchor()], rem = innerWidth / 120;
+    var el = gridEls[gearAnchor()];
     if (el) {
       var b = el.getBoundingClientRect(), w = pop.offsetWidth;
       pop.style.left = Math.max(5 * rem, Math.min(innerWidth - w - 5 * rem, b.left + b.width / 2 - w / 2)) + "px";
@@ -4925,7 +4982,8 @@
   function closeGear() {
     $("gear-pop").classList.remove("on", "cc");
     document.documentElement.classList.remove("gearing");
-    if (zone === "gear") zone = "grid";
+    ccSub = null;
+    if (zone === "gear") zone = gearFrom === "quick" ? "quick" : "grid";
   }
   // Android's own settings: the Settings app where the TV has one, else the system settings screen.
   function openTvSettings() {
@@ -6504,7 +6562,10 @@
       return true;
     }
     if (p.zone === "menu") { if (menuI === p.i) return false; menuI = p.i; renderMenu(); return true; }
-    if (p.zone === "gear") { if (gi === p.i) return false; gi = p.i; renderGear(); return true; }
+    if (p.zone === "gear") {
+      if (ccSub) { if (ccSub.i === p.i) return false; ccSub.i = p.i; renderGear(); return true; }
+      if (gi === p.i) return false; gi = p.i; renderGear(); return true;
+    }
     if (p.zone === "updask") { if (ai === p.i) return false; ai = p.i; renderAsk(); return true; }
     if (p.zone === "appmenu") { if (amI === p.i) return false; amI = p.i; renderAppMenu(); return true; }
     if (p.zone === "settings") {
@@ -6682,7 +6743,6 @@
       i = APP_LAST.indexOf(p);
       return i >= 0 ? 2000 + i : 1000;
     };
-    list.forEach(function (a) { if (LG_TILES[a.package]) a.name = t(LG_TILES[a.package].ti); });   // LG's own controls, in words
     return list.filter(function (a) { return HIDDEN.indexOf(a.package) < 0; })
       .sort(function (a, b) { return rank(a.package) - rank(b.package) || a.name.localeCompare(b.name); });
   }

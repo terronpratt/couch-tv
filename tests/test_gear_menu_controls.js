@@ -18,7 +18,8 @@ function build(env) {
     ICONS: new Proxy({}, { get: (_, k) => '<' + String(k) + '>' }),
     t: (k, v) => (v ? k + ':' + JSON.stringify(v) : k),
     OFFLINE: env.offline, ON_TV: !!env.onTv,
-    nativeSleep: () => !!env.nativeSleep, nativeInputs: () => false, inputList: () => [], lgControls: () => false,
+    nativeSleep: () => !!env.nativeSleep, nativeInputs: () => false, inputList: () => [], lgControls: () => !!env.lg, lgInputs: () => calls.push('lginputs'), lgRead: () => Promise.resolve({}),
+    lgItems: () => (env.lg ? [{ id: 'lg_picture', act: () => calls.push('lgpic') }, { id: 'lg_wifi', act: () => calls.push('wifi') }] : []),
     nativeSettingsScreen: () => !!env.native, nativeScreensaver: () => !!env.screensaver,
     minutesLeft: () => env.minutes || 0, applySleep: (m) => calls.push('sleep:' + m), SLEEP_CHOICES: [15, 30, 60, 90, 0],
     toggleScreenOff: (on) => calls.push('off:' + on), closeGear: () => calls.push('close'), paintFocus: () => calls.push('paint'),
@@ -37,7 +38,8 @@ function build(env) {
   let apiRef = null;
   s.renderGear = () => { calls.push('render'); apiRef.shown(apiRef.gearItems().map((i) => i.id)); };
   const api = new Function(...names, section +
-    '; return { gearItems, nextSleep, gearMove, wrapGear, readDnd, toggleDnd, refreshGear, dnd: function () { return dnd; },' +
+    '; return { gearItems, nextSleep, gearMove, wrapGear, readDnd, toggleDnd, refreshGear, ccOpenList, openGear, closeGear: typeof closeGear === "function" ? closeGear : null,' +
+    ' sub: function () { return ccSub; }, from: function () { return gearFrom; }, dnd: function () { return dnd; },' +
     ' gi: function (v) { if (v !== undefined) gi = v; return gi; }, shown: function (v) { gearShown = v; } };')(...names.map((n) => s[n]));
   apiRef = api;
   if (env.dnd) api.readDnd({ supported: true, paused_until: env.dnd === 'on' ? new Date(Date.now() + 3600e3).toISOString() : null });
@@ -123,6 +125,41 @@ assert.strictEqual(ids(r).length, 10);
 assert.strictEqual(at(7, 0, 1), 9);
 assert.strictEqual(at(6, 0, 1), 9);
 assert.strictEqual(at(5, 0, 1), 8);
+
+// an LG with the bridge: its own controls after Input, and Input lists LG's own inputs in the panel
+{
+  const r = build({ offline: false, lg: true });
+  const got = ids(r);
+  assert.deepStrictEqual(got.slice(got.indexOf('input'), got.indexOf('input') + 3), ['input', 'lg_picture', 'lg_wifi']);
+  r.api.gearItems().filter((i) => i.id === 'input')[0].act();
+  assert(r.calls.includes('lginputs') && !r.calls.includes('inputs'), r.calls.join(','));
+  assert(!ids(build({ offline: false })).some((id) => /^lg_/.test(id)), 'no LG tiles on other TVs');
+}
+// a list inside the panel (LG's picture modes): up and down only, round at the ends, OK runs the row
+{
+  const r = build({ offline: false, lg: true });
+  r.api.openGear('quick');
+  assert.strictEqual(r.api.from(), 'quick', 'the Controls quick button opened it');
+  const picked = [];
+  r.api.ccOpenList('Picture mode', ['vivid', 'normal', 'filmMaker'].map((v) => ({ label: v, fn: () => picked.push(v) })), 2);
+  assert.strictEqual(r.api.sub().i, 2, 'opens on the current one');
+  assert.strictEqual(r.api.gearMove(0, 1), false, 'the last row is an end');
+  assert.strictEqual(r.api.gearMove(1, 0), false, 'left and right do nothing in a list');
+  assert.strictEqual(r.api.gearMove(0, -1), true);
+  assert.strictEqual(r.api.sub().i, 1);
+  r.api.wrapGear(1);
+  assert.strictEqual(r.api.sub().i, 0, 'a press at the end goes round');
+  r.api.sub().rows[r.api.sub().i].fn();
+  assert.deepStrictEqual(picked, ['vivid']);
+  r.api.openGear();
+  assert.strictEqual(r.api.from(), 'grid', 'the gear tile opens it above the dock');
+  assert.strictEqual(r.api.sub(), null, 'opening again shows the tiles, not the last list');
+}
+// the list's place counts as a move, so a held arrow never wraps it back to the top (navState)
+assert(/ccSub \? ccSub\.i : -1\]\.join/.test(js), 'navState includes the list position');
+// the Controls quick button, top right, opens it there
+assert(/if \(q === "controls"\) openGear\("quick"\)/.test(js));
+assert(/var QUICK_ALL = \["controls",/.test(js));
 
 // the old one-dimensional list is gone, and the pointer finds the panel's tiles
 assert(/function gearMove\(dx, dy\)/.test(js));

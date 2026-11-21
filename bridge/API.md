@@ -660,7 +660,7 @@ restart lets them through too. Both answer:
 While paused, `/api/say/message` answers `"popup": "paused"`.
 
 ### `GET /api/lg/controls`, `POST /api/lg/controls` and `POST /api/lg/wifi`
-An LG's own controls, for the TV home's LG tiles (docs/LG.md, "LG's own controls on the dock"). GET answers:
+An LG's own controls, for the TV home's Controls panel (docs/LG.md, "LG's own controls in the Controls panel"). GET answers:
 ```json
 {"ok": true, "supported": true, "on": true, "sound_output": "tv_speaker",
  "inputs": [{"id": "HDMI_2", "label": "HDMI 2", "port": 2, "connected": true, "devices": ["Apple TV"]}],

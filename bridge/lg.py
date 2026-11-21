@@ -31,7 +31,7 @@ TV left on all day, while couch-tv or live TV is in front, and puts back what wa
 Pop-ups: a message for the TV (/api/say/message) shows as LG's own small pop-up over whatever is on
 when couch-tv is not in front (popup below; "popups": false on the TV turns it off).
 
-LG's own controls (the home's LG tiles, /api/lg/controls): the inputs, the sound output, the picture and
+LG's own controls (the home's Controls panel, /api/lg/controls): the inputs, the sound output, the picture and
 sound modes, and LG's Wi-Fi page (see the section of that name below).
 
 What it cannot do (docs/LG.md): screenshots, reading what is playing, ADB tools.
@@ -82,7 +82,7 @@ HDMI_PORT = re.compile(r"^com\.webos\.app\.hdmi(\d+)$")
 INPUT_SCREEN = "com.webos.app.inputcommon"
 WAKE_AGAIN_SECS = 30   # wake_on_input: at most one wake per port in this time
 
-# LG's own controls (the home's LG tiles). The values are LG's own setting names, the same on every
+# LG's own controls (the home's Controls panel). The values are LG's own setting names, the same on every
 # webOS TV that has the mode; the home shows them in words. Seen working on a real OLED65CX (webOS 5):
 # vivid and filmMaker, standard and movie, tv_speaker and external_optical. The rest are LG's names for
 # the other modes and outputs, not yet tried on a real TV: a mode a TV does not have changes nothing.
@@ -1210,7 +1210,7 @@ class LGTV:
             return "failed"
         return "sent"
 
-    # ---------- LG's own controls (the home's LG tiles) ----------
+    # ---------- LG's own controls (the home's Controls panel) ----------
     # LG lets the network remote read the inputs and the sound output and switch the sound output, but
     # gives it no way to read the picture or sound mode on webOS 5 (settings/getSystemSettings answers
     # 500 for them) and no way to change them. They are changed the way LG's own remote apps do it: a

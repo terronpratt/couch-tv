@@ -35,7 +35,7 @@
 //   banners=1           home.dock_banners: the Night dock shows each app's wide TV banner
 //   music=1             Now playing: a pretend song in Spotify (music=paused: paused; music=noart: no cover)
 //   newapp=1            an app turns up that this TV has not seen before (the New dot)
-//   lg=1                an LG with the bridge: its own controls as tiles (picture and sound mode, Sound out, Wi-Fi...)
+//   lg=1                an LG with the bridge: its own controls in the Controls panel (picture and sound mode, Sound out, Wi-Fi...)
 //   down                the bridge is not answering      offline=1   the saved copy, no bridge at all
 //   reset=1             forget everything this preview saved (orders, people, the look, Home settings)
 //   ha=1                smart home: a pretend Home Assistant with two rooms and three scenes
@@ -249,12 +249,8 @@
     return LOGOS.indexOf(pkg) >= 0 ? "../../remote/src/app-logos/" + pkg + ".png" : null;
   };
   window.MOCK_APPS = apps.map(function (a) { return { kind: "app", name: a[1], package: a[0], colour: a[2] }; });
-  // ?lg=1: an LG with the bridge, whose own controls come as tiles after the apps (lg/app/webos.js)
-  if (/[?&]lg=1/.test(location.search)) {
-    ["lg:inputs", "lg:picture", "lg:sound", "lg:soundout", "lg:sleep", "lg:wifi", "lg:airplay"].forEach(function (p) {
-      window.MOCK_APPS.push({ kind: "app", name: p.slice(3), package: p });
-    });
-  }
+  // ?lg=1: an LG with the bridge, whose own controls are in the Controls panel (app.js lgItems)
+  if (/[?&]lg=1/.test(location.search)) window.MOCK_LG = true;
 
   // ---------- a pretend Home Assistant (smart home, smarthome.js) ----------
   // Stands in for the launcher's window.TVHA. Made up rooms and scenes, nothing real is switched.

@@ -165,6 +165,7 @@
     // ---- the gear tile ----
     gear_home: "Home settings",
     cc_title: "Controls",
+    quick_controls: "Controls",
     dnd: "Do not disturb",
     dnd_sub: "Pop-ups on",
     dnd_until: "Until {time}",
@@ -1017,6 +1018,7 @@
     // ---- the gear tile ----
     gear_home: "主页设置",
     cc_title: "控制中心",
+    quick_controls: "控制中心",
     dnd: "勿扰",
     dnd_sub: "弹出通知已开启",
     dnd_until: "至 {time}",
@@ -1810,6 +1812,7 @@
     // ---- the gear tile ----
     gear_home: "Nastavení domovské obrazovky",
     cc_title: "Ovládání",
+    quick_controls: "Ovládání",
     dnd: "Nerušit",
     dnd_sub: "Vyskakovací zprávy zapnuté",
     dnd_until: "Do {time}",
@@ -2304,6 +2307,7 @@
 
     gear_home: "Ajustes de inicio",
     cc_title: "Controles",
+    quick_controls: "Controles",
     dnd: "No molestar",
     dnd_sub: "Avisos activados",
     dnd_until: "Hasta las {time}",
@@ -2663,6 +2667,7 @@
 
     gear_home: "Configuración de inicio",
     cc_title: "Controles",
+    quick_controls: "Controles",
     dnd: "No molestar",
     dnd_sub: "Avisos activados",
     dnd_until: "Hasta las {time}",
@@ -2947,6 +2952,7 @@
 
     gear_home: "Impostazioni della home",
     cc_title: "Controlli",
+    quick_controls: "Controlli",
     dnd: "Non disturbare",
     dnd_sub: "Avvisi attivi",
     dnd_until: "Fino alle {time}",
@@ -3387,6 +3393,7 @@
     // ---- the gear tile ----
     gear_home: "Startbildschirm",
     cc_title: "Steuerung",
+    quick_controls: "Steuerung",
     dnd: "Nicht stören",
     dnd_sub: "Einblendungen an",
     dnd_until: "Bis {time}",
@@ -3828,6 +3835,7 @@
     // ---- the gear tile ----
     gear_home: "Ana ekran ayarları",
     cc_title: "Kontroller",
+    quick_controls: "Kontroller",
     dnd: "Rahatsız etmeyin",
     dnd_sub: "Bildirimler açık",
     dnd_until: "{time} saatine kadar",
@@ -4252,6 +4260,7 @@
     // ---- the gear tile ----
     gear_home: "Réglages de l'accueil",
     cc_title: "Commandes",
+    quick_controls: "Commandes",
     dnd: "Ne pas déranger",
     dnd_sub: "Notifications activées",
     dnd_until: "Jusqu’à {time}",
@@ -4716,6 +4725,7 @@
     // ---- the gear tile ----
     gear_home: "Startinstellingen",
     cc_title: "Bediening",
+    quick_controls: "Bediening",
     dnd: "Niet storen",
     dnd_sub: "Meldingen aan",
     dnd_until: "Tot {time}",
@@ -5169,6 +5179,7 @@
     // ---- the gear tile ----
     gear_home: "Podešavanja početnog ekrana",
     cc_title: "Kontrole",
+    quick_controls: "Kontrole",
     dnd: "Ne uznemiravaj",
     dnd_sub: "Obaveštenja uključena",
     dnd_until: "Do {time}",
@@ -5630,6 +5641,7 @@
     // ---- the gear tile ----
     gear_home: "Ustawienia ekranu głównego",
     cc_title: "Sterowanie",
+    quick_controls: "Sterowanie",
     dnd: "Nie przeszkadzać",
     dnd_sub: "Powiadomienia włączone",
     dnd_until: "Do {time}",
@@ -6462,6 +6474,7 @@
     wx_storms: "סופות רעמים",
     gear_home: "הגדרות מסך הבית",
     cc_title: "פקדים",
+    quick_controls: "פקדים",
     dnd: "נא לא להפריע",
     dnd_sub: "חלונות קופצים פעילים",
     dnd_until: "עד {time}",
@@ -6909,6 +6922,7 @@
     wx_storms: "Tempestades",
     gear_home: "Ajustes da tela inicial",
     cc_title: "Controles",
+    quick_controls: "Controles",
     dnd: "Não perturbe",
     dnd_sub: "Avisos ativados",
     dnd_until: "Até {time}",
@@ -7365,6 +7379,7 @@
     wx_storms: "عواصف رعدية",
     gear_home: "إعدادات الرئيسية",
     cc_title: "عناصر التحكم",
+    quick_controls: "عناصر التحكم",
     dnd: "عدم الإزعاج",
     dnd_sub: "الإشعارات مفعّلة",
     dnd_until: "حتى {time}",
@@ -7824,6 +7839,7 @@
     wx_storms: "Furtuni",
     gear_home: "Setările ecranului principal",
     cc_title: "Comenzi",
+    quick_controls: "Comenzi",
     dnd: "Nu deranja",
     dnd_sub: "Notificări pornite",
     dnd_until: "Până la {time}",

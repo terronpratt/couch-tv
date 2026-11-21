@@ -247,7 +247,7 @@ ares tools) does anything, and Wake-on-LAN.
 | What is playing, a progress bar, screenshots, the Claude ask's "look at the screen" | No. LG gives none of these to the network remote |
 | Keep watching | From couch-tv's own history only (what you started through couch-tv) |
 | Messages over whatever is on | Yes, with the bridge: a message from your AI agent or Home Assistant (`POST /api/say/message`) shows as LG's own small pop-up over Netflix or an HDMI input (see "Pop-ups over other apps") |
-| LG's own controls as tiles: inputs, picture mode, sound mode, sound out, sleep timer, Wi-Fi, AirPlay | Yes, with the bridge (see "LG's own controls on the dock"); Wi-Fi and AirPlay should also work without it (untried) |
+| LG's own controls in the Controls panel: inputs, picture mode, sound mode, sound out, Wi-Fi, AirPlay | Yes, with the bridge (see "LG's own controls in the Controls panel"); Wi-Fi and AirPlay should also work without it (untried) |
 | ADB tools, re-disabling the stock home | No (Android only) |
 
 ## Pop-ups over other apps
@@ -285,20 +285,23 @@ rest_command:
 
 Then any automation can call `rest_command.tv_message` with `text: "Washing is done"`.
 
-## LG's own controls on the dock
+## LG's own controls in the Controls panel
 
-LG's own settings come as tiles, after your apps in More apps. Hold OK on one and choose Move to put it on
-the dock, like any app.
+The **Controls** button at the top right (the sliders, next to the other quick buttons) opens a floating panel
+under it. The gear tile in the dock opens the same panel above the dock. On an LG it has LG's own controls
+next to couch-tv's (sleep timer, screen off, soundscape, Do not disturb, the look):
 
-| Tile | What it does |
+| Control | What it does |
 |---|---|
-| Input | couch-tv's own list of the TV's inputs, with the device HDMI-CEC found behind each port ("HDMI 2, Apple TV"). OK switches straight to it. The Input tile in the Controls panel uses the same list |
-| Picture mode | A list of LG's picture modes. OK changes the mode for what is in front, couch-tv itself (the apps). LG keeps a mode per input and per SDR or HDR, so an HDMI input probably keeps its own; not yet tried |
+| Input | A list of the TV's inputs in the panel, with the device HDMI-CEC found behind each port ("HDMI 2, Apple TV"). OK switches straight to it |
+| Picture mode | A list of LG's picture modes in the panel. OK changes the mode for what is in front, couch-tv itself (the apps). LG keeps a mode per input and per SDR or HDR, so an HDMI input probably keeps its own; not yet tried |
 | Sound mode | A list of LG's sound modes (AI Sound Pro, Standard, Cinema, Clear Voice, Sports, Music, Game) |
-| Sound out | TV speakers, optical, HDMI ARC, Bluetooth or wired headphones. The one on now is ticked |
-| Sleep timer | Each press goes 15, 30, 60, 90 minutes, then off (couch-tv's own timer, kept by the bridge) |
+| Sound out | TV speakers, optical, HDMI ARC, Bluetooth or wired headphones. The one on now is ticked, and shows under the tile |
 | Wi-Fi | LG's Wi-Fi Connection page |
 | AirPlay | LG's Home Dashboard, where AirPlay and HomeKit are set up. The AirPlay itself starts from the iPhone or Mac |
+
+Back from a list returns to the panel's tiles; Back again closes it. The Controls button is on by default on an
+LG; Home settings, Quick buttons, turns it on or off and moves it.
 
 How it is done, because LG documents none of it:
 
@@ -306,15 +309,16 @@ How it is done, because LG documents none of it:
   `audio/changeSoundOutput`), and the sound out is read back.
 - **Picture and sound mode:** LG gives the network remote no way to change them, and on webOS 5 not even to
   read them. The bridge does it the way the open-source LG libraries do (bscpylgtv, for one): a
-  notification with no words, whose close runs LG's settings call, closed at once. Nothing shows on screen. Since the mode cannot be read,
-  the list ticks the one couch-tv set last ("Last set from couch-tv"), not what the TV is on.
+  notification with no words, whose close runs LG's settings call, closed at once. Nothing shows on screen.
+  Since the mode cannot be read, the list ticks the one couch-tv set last ("Last set from couch-tv"), not
+  what the TV is on.
 - **Wi-Fi:** LG's Settings opens on Connection. The page itself has no address of its own, so the bridge
   then presses Right, Down, OK, Down, OK, waiting for Settings to open first (5 seconds). Pressing
-  buttons on the remote during those seconds can send it somewhere else. Without the bridge the tile opens
+  buttons on the remote during those seconds can send it somewhere else. Without the bridge it opens
   Connection and stops there.
-- **AirPlay:** LG's own AirPlay app is only the black screen an iPhone casts to, so the tile opens Home
-  Dashboard instead.
-- **Screen Share** has no tile: on the CX LG's Screen Share app closes as soon as it opens. Phones and
+- **AirPlay:** LG's own AirPlay app is only the black screen an iPhone casts to, so it opens Home Dashboard
+  instead.
+- **Screen Share** is not there: on the CX LG's Screen Share app closes as soon as it opens. Phones and
   laptops can mirror to the TV without it.
 
 Seen on a real LG OLED65CX (webOS 5), each call made from the bridge's computer and watched on the TV:
@@ -322,11 +326,10 @@ Seen on a real LG OLED65CX (webOS 5), each call made from the bridge's computer 
 - The Wi-Fi page and Home Dashboard.
 - The inputs list, with the Apple TV on HDMI 2.
 
-The tiles themselves (the home listing them, opening Settings and Home Dashboard without the bridge,
-switching inputs from the list) have so far run only in the browser preview, not yet on the TV.
-
-LG's other mode names come from its settings and are not yet tried; a mode a TV does not have changes
-nothing. The bridge's side is `GET` and `POST /api/lg/controls` and `POST /api/lg/wifi` (bridge/API.md).
+The panel itself (its LG controls, opening Settings and Home Dashboard without the bridge, switching inputs from
+its list) has so far run only in the browser preview, not yet on the TV. LG's other mode names come from its
+settings and are not yet tried; a mode a TV does not have changes nothing. The bridge's side is `GET` and
+`POST /api/lg/controls` and `POST /api/lg/wifi` (bridge/API.md).
 
 ## Before you start
 

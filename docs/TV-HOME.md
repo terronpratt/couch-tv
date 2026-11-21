@@ -107,10 +107,6 @@ Since 0.13. Only part of your apps fit in the dock on some TVs. Press **Down** o
 the dock's bottom row to open the full apps view (the same one **More apps** opens), with the
 outline on the app you were on. Back returns to the dock on that app.
 
-On an LG with the bridge, More apps also has LG's own controls as tiles: Input, Picture mode, Sound mode,
-Sound out, Sleep timer, Wi-Fi and AirPlay. Move them to the dock like any app (hold OK, Move). See
-docs/LG.md, "LG's own controls on the dock".
-
 ## Kids mode
 
 New, since 0.13, and optional: it is off unless you set it up, and a household
@@ -183,6 +179,12 @@ The controls show only where this TV can do them, whether or not their quick but
   Messages still show on couch-tv's home.
 - **Input**, **Picture mode**, **the look**, **Network** and **Bluetooth** (where the TV can open those
   screens), **Headphones**, **Screensaver** and LG's **Extend** do what their quick buttons do.
+- On an LG: **Input**, **Picture mode**, **Sound mode** and **Sound out** open a short list in the panel
+  (Back returns to the tiles), and **Wi-Fi** and **AirPlay** open LG's own pages
+  ([LG.md, LG's own controls in the Controls panel](LG.md#lgs-own-controls-in-the-controls-panel)).
+
+The **Controls** quick button (the sliders, top right) opens the same panel floating under it. It is on by
+default on an LG; Home settings, Quick buttons, turns it on anywhere.
 
 Sleep timer, Soundscape and Do not disturb change in place, so you can press them again; the others close
 the panel. The arrows move around the grid and down to the two buttons, Back closes it, and on an LG the

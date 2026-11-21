@@ -95,14 +95,9 @@
       shown.push({ package: a.id, label: a.title });
     }
   });
-  // LG's own controls as tiles (app.js, LG_TILES there, names its tiles and opens them): picture and sound mode,
-  // the sound output, the inputs and the sleep timer need the bridge; Wi-Fi and AirPlay open LG's own pages.
-  // They come after the apps, so they start behind More apps and move to the dock like any app.
-  var LG_TILES = BRIDGE ? ["lg:inputs", "lg:picture", "lg:sound", "lg:soundout", "lg:sleep", "lg:wifi", "lg:airplay"]
-    : ["lg:wifi", "lg:airplay"];
-  LG_TILES.forEach(function (id) { shown.push({ package: id, label: id.slice(3) }); });
-  // LG apps and pages the tiles open: Wi-Fi without the bridge is Settings on Connection (the bridge goes on
-  // to the Wi-Fi page with keys), AirPlay is Home Dashboard (LG's own AirPlay app is only a black screen)
+  // LG apps and pages the Controls panel opens (app.js lgItems): Wi-Fi without the bridge is Settings on
+  // Connection (the bridge goes on to the Wi-Fi page with keys), AirPlay is Home Dashboard (LG's own AirPlay
+  // app is only a black screen)
   var LG_PAGES = { "lg:wifi": { id: "com.palm.app.settings", params: { target: "network" } },
     "com.webos.app.homeconnect": { id: "com.webos.app.homeconnect" } };
   send("log", "apps on this TV: " + lgApps.length + ", shown: " + shown.map(function (a) { return a.label; }).join(", "));
@@ -178,6 +173,7 @@
     bannerUrl: function () { return null; },
     extendDevMode: extendDevMode,
     lgControls: !!BRIDGE,   // the bridge reads and changes LG's own settings (/api/lg/controls)
+    lgPages: true,          // launch() opens LG's Wi-Fi settings ("lg:wifi") and Home Dashboard
     kept: function (k) { try { return localStorage.getItem("tvos." + k); } catch (e) { return null; } },
     keep: function (k, v) { try { localStorage.setItem("tvos." + k, v); } catch (e) {} },
     // the input button goes through the bridge; a web app cannot open LG's input list

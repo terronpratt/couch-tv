@@ -14,7 +14,6 @@ function setup({ OFFLINE = false, PREVIEW = false, bridge = true, api = () => Pr
   const calls = { flash: [], api: [] };
   const context = {
     TV: { uninstall() {}, appInfo() {} }, OFFLINE, PREVIEW, data: { bridge }, zone: 'grid', hintFlash: '',
-    LG_TILES: { 'lg:picture': { ic: 'picture', ti: 'lg_picture' } },
     t: (key, vars) => key + (vars ? ':' + vars.name : ''),
     flash: text => calls.flash.push(text),
     setTimeout, paintFocus() {}, renderAppMenu() {}, closeAppMenu() {},
@@ -43,10 +42,6 @@ const choose = (context, act) => { context.amI = acts(context).indexOf(act); con
     s.context.openAppMenu(app);
     assert.deepStrictEqual(acts(s.context), ['move', 'hide', 'uninstall', 'info'], JSON.stringify(opts));
   }
-  // an LG tile (LG's own controls) is not an app: nothing to restart or quit
-  s = setup();
-  s.context.openAppMenu({ kind: 'app', package: 'lg:picture', name: 'Picture mode' });
-  assert(!acts(s.context).includes('restart') && !acts(s.context).includes('quit'));
   s = setup();
   s.context.openAppMenu({ kind: 'app', package: 'app.couchtv.launcher', name: 'couch-tv' });
   assert.deepStrictEqual(acts(s.context), ['move', 'hide', 'uninstall', 'info']);
