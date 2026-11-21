@@ -364,6 +364,7 @@
     pause: '<svg viewBox="0 0 24 24" class="solid"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z"/></svg>',
     note: '<svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
     updown: '<svg viewBox="0 0 24 24"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></svg>',
+    airplay: '<svg viewBox="0 0 24 24"><path d="M6.5 17H4.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M12 14.5l5 6H7z"/></svg>',
     bell_off: '<svg viewBox="0 0 24 24"><path d="M8.6 4.4A6 6 0 0 1 18 9.5c0 3.2.8 5.2 1.6 6.5M6.2 7.6C6 8.2 6 8.8 6 9.5c0 4-1.3 6.2-2 7.5h12.5M10 20.5a2.2 2.2 0 0 0 4 0M3 3l18 18"/></svg>',
     sliders: '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
     expand: '<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
@@ -2816,6 +2817,7 @@
   function inputList() {
     try {
       if (TV && TV.tvInputs) return JSON.parse(TV.tvInputs()) || [];
+      if (lgState.inputs.length) return lgInputList();
       if (window.MOCK_INPUTS) return window.MOCK_INPUTS;
     } catch (e) {}
     return [];
@@ -2874,6 +2876,7 @@
     var it = inItems[inI];
     closeInputMenu();
     if (!it) return;
+    if (it.act === "pick") { it.fn(); return; }
     if (it.act === "input") {
       var done = false;
       try { done = !!(TV && TV.openInput && TV.openInput(it.id)); } catch (e) {}
@@ -2882,6 +2885,110 @@
     }
     openSettingsScreen(it.act);
   }
+  // ---------------- LG's own controls as tiles (an LG with the bridge) ----------------
+  // lg/app/webos.js lists them with the apps ("lg:picture" and so on), so they arrange, move to the dock
+  // and tuck behind More apps like any app. Picture mode, sound mode and the sound output open a short
+  // list in the Input menu's place; the bridge changes them (/api/lg/controls). LG gives no way to read
+  // the picture or sound mode, so the list marks the one couch-tv set last; the sound output is read.
+  // LG keeps a picture mode for each input, so this one is for the apps (couch-tv's own input).
+  var LG_TILES = {
+    "lg:inputs": { ic: "input", ti: "input" },
+    "lg:picture": { ic: "picture", ti: "lg_picture" },
+    "lg:sound": { ic: "note", ti: "lg_sound" },
+    "lg:soundout": { ic: "soundscape", ti: "lg_soundout" },
+    "lg:sleep": { ic: "moon", ti: "sleep_timer" },
+    "lg:wifi": { ic: "network", ti: "lg_wifi" },
+    "lg:airplay": { ic: "airplay", ti: "lg_airplay" }
+  };
+  // LG's setting names, in words (several share one: LG calls the sound and picture "Standard" differently)
+  var LG_WORDS = {
+    vivid: "lgm_vivid", normal: "lgm_standard", standard: "lgm_standard", eco: "lgm_eco", cinema: "lgm_cinema",
+    movie: "lgm_cinema", sports: "lgm_sports", game: "lgm_game", filmMaker: "lgm_filmmaker", expert1: "lgm_isf_bright",
+    expert2: "lgm_isf_dark", aiSoundPlus: "lgm_ai_sound", news: "lgm_clear_voice", music: "lgm_music",
+    tv_speaker: "lgo_tv", external_optical: "lgo_optical", external_arc: "lgo_arc", bt_soundbar: "lgo_bluetooth",
+    headphone: "lgo_headphones"
+  };
+  var lgState = { inputs: [], sound_output: null, picture_mode: null, sound_mode: null,
+    picture_modes: [], sound_modes: [], sound_outputs: [] };
+  function lgControls() { return !OFFLINE && !!(TV && TV.lgControls); }
+  function lgWord(v) { return LG_WORDS[v] ? t(LG_WORDS[v]) : v; }
+  function lgRead() {
+    return api("GET", "/api/lg/controls", null, 8000).then(function (j) {
+      ["inputs", "sound_output", "picture_mode", "sound_mode", "picture_modes", "sound_modes", "sound_outputs"].forEach(function (k) {
+        if (k in j) lgState[k] = j[k] == null && /s$/.test(k) ? [] : j[k];
+      });
+      return lgState;
+    });
+  }
+  // LG's inputs as the Input menu wants them: the port's own name, the device behind it underneath. An HDMI
+  // port opens by its id (HDMI_2), anything else by the LG app that shows it (webos.js openInput takes both).
+  function lgInputList() {
+    return lgState.inputs.map(function (x) {
+      var hdmi = /^HDMI_\d+$/i.test(x.id);
+      return { id: hdmi || !x.app_id ? x.id : x.app_id, label: x.label, type: hdmi ? "hdmi" : "other", devices: x.devices || [] };
+    });
+  }
+  function lgTile(pkg) {
+    if (pkg === "lg:sleep") {
+      var m = nextSleep(minutesLeft());
+      applySleep(m);
+      flash(m ? t("off_in", { m: m }) : t("timer_off"));
+      return;
+    }
+    if (pkg === "lg:airplay") {   // LG keeps AirPlay and HomeKit in Home Dashboard; its own AirPlay app is only a black screen
+      lgOpen("com.webos.app.homeconnect");
+      return;
+    }
+    if (pkg === "lg:wifi") {
+      api("POST", "/api/lg/wifi", {}).catch(function () { lgOpen("lg:wifi"); });
+      return;
+    }
+    var el = gridEls[g];
+    if (el) el.classList.add("busy");
+    lgRead().then(function () {
+      if (el) el.classList.remove("busy");
+      if (pkg === "lg:inputs") {
+        if (lgState.inputs.length) openInputMenu(lgInputList());
+        else openInputs();
+        return;
+      }
+      if (pkg === "lg:soundout") lgPick("lg_soundout", "sound_output", lgState.sound_outputs, lgState.sound_output, "lg_on_now");
+      else if (pkg === "lg:picture") lgPick("lg_picture", "picture_mode", lgState.picture_modes, lgState.picture_mode, "lg_last_set");
+      else if (pkg === "lg:sound") lgPick("lg_sound", "sound_mode", lgState.sound_modes, lgState.sound_mode, "lg_last_set");
+    }, function (e) {
+      if (el) el.classList.remove("busy");
+      if (pkg === "lg:inputs") { openInputs(); return; }
+      status(tBridge(e.key, e.vars, e.message));
+    });
+  }
+  // a short list of LG's values for one setting, the current (or last set) one first in focus and ticked
+  function lgPick(what, field, values, current, mark) {
+    if (!values || !values.length) return;
+    var icon = ICONS[LG_TILES["lg:" + { sound_output: "soundout", picture_mode: "picture", sound_mode: "sound" }[field]].ic];
+    inItems = values.map(function (v) {
+      return { act: "pick", icon: v === current ? ICONS.check : icon, label: lgWord(v), sub: v === current ? t(mark) : "",
+        fn: function () { lgSet(what, field, v); } };
+    });
+    inFrom = zone === "grid" ? "grid" : "quick";
+    inI = Math.max(0, values.indexOf(current));
+    zone = "inputs";
+    renderInputMenu();
+  }
+  function lgSet(what, field, value) {
+    var body = {};
+    body[field] = value;
+    api("POST", "/api/lg/controls", body, 10000).then(function (j) {
+      if (field in j) lgState[field] = j[field];
+      flash(t("lg_now_set", { what: t(what), name: lgWord(value) }));
+    }, function (e) { status(tBridge(e.key, e.vars, e.message)); });
+  }
+  // an LG app or page (webos.js opens it on the TV; the bridge when that cannot)
+  function lgOpen(id) {
+    var done = false;
+    try { done = !!(TV && TV.launch && TV.launch(id)); } catch (e) {}
+    if (!done && !OFFLINE && /\./.test(id)) api("POST", "/api/launch", { app: id }).catch(function (e) { status(tBridge(e.key, e.vars, e.message)); });
+  }
+
   // The TV's Bluetooth or network settings: native launcher bridge when available, else on-TV server.
   function openSettingsScreen(which) {
     if (nativeSettingsScreen()) {
@@ -3580,7 +3687,7 @@
   // Quit app / Restart app: the bridge force stops the app (restart also opens it again on what was playing).
   // Restart says what it is doing at once, since it takes a few seconds; Quit says so when it is done.
   function bridgeCanStop(a) {
-    return !OFFLINE && !PREVIEW && a.package && a.package !== "app.couchtv.launcher" && data.bridge !== false;
+    return !OFFLINE && !PREVIEW && a.package && a.package !== "app.couchtv.launcher" && !LG_TILES[a.package] && data.bridge !== false;
   }
   function stopApp(a, path, body, doneKey, failKey, early) {
     if (early) flash(t(doneKey, { name: a.name }));
@@ -3821,6 +3928,7 @@
     else if (it.kind === "gear") face = '<div class="face tool">' + ICONS.gear + "</div>";
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
+    else if (LG_TILES[it.package]) face = '<div class="face tool">' + ICONS[LG_TILES[it.package].ic] + "</div>";
     else if (DOCK_BANNERS && it.banner) face = '<div class="face banner"><img src="' + esc(it.banner) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else if (iconUrl(it.package)) face = '<div class="face"><img src="' + esc(iconUrl(it.package)) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else face = '<div class="face word">' + esc(it.name) + "</div>";
@@ -3873,6 +3981,7 @@
     else if (it.kind === "gear") face = '<div class="face tool">' + ICONS.gear + "</div>";
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
+    else if (LG_TILES[it.package]) face = '<div class="face tool">' + ICONS[LG_TILES[it.package].ic] + "</div>";
     else if (it.banner) face = '<div class="face"><img src="' + esc(it.banner) + '" alt="" decoding="async"></div>';
     else if (iconUrl(it.package)) face = '<div class="face icon" style="background:' + esc(it.colour || "#2a2a30") + '"><img src="' + esc(iconUrl(it.package)) + '" alt=""></div>';
     else face = '<div class="face word" style="background:' + esc(it.colour || "#2a2a30") + '">' + esc(it.name) + "</div>";
@@ -4631,6 +4740,7 @@
         .then(function () { el.classList.remove("busy"); });
       return;
     }
+    if (LG_TILES[a.package]) { opened(a.package); lgTile(a.package); return; }
     opened(a.package);
     if (TV && TV.launch(a.package)) return;
     api("POST", "/api/launch", { app: a.id || a.package }).catch(function (e) { status(tBridge(e.key, e.vars, e.message)); });
@@ -4719,6 +4829,7 @@
       api("GET", "/api/sleep").then(function (j) { sleepEnds = j.ends ? Date.parse(j.ends) : null; }, function () {}),
       api("GET", "/api/popups").then(readDnd, function () { dnd.supported = false; })
     ];
+    if (lgControls()) lgRead().then(null, function () {});   // for the Input tile's list; the panel does not wait for the TV
     if (!ON_TV) {
       jobs.push(api("GET", "/api/picture").then(function (j) {
         picShown = j.supported !== false; picMode = j.mode || null; picCanSet = !!j.can_set;
@@ -6571,6 +6682,7 @@
       i = APP_LAST.indexOf(p);
       return i >= 0 ? 2000 + i : 1000;
     };
+    list.forEach(function (a) { if (LG_TILES[a.package]) a.name = t(LG_TILES[a.package].ti); });   // LG's own controls, in words
     return list.filter(function (a) { return HIDDEN.indexOf(a.package) < 0; })
       .sort(function (a, b) { return rank(a.package) - rank(b.package) || a.name.localeCompare(b.name); });
   }

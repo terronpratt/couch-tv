@@ -107,6 +107,10 @@ Since 0.13. Only part of your apps fit in the dock on some TVs. Press **Down** o
 the dock's bottom row to open the full apps view (the same one **More apps** opens), with the
 outline on the app you were on. Back returns to the dock on that app.
 
+On an LG with the bridge, More apps also has LG's own controls as tiles: Input, Picture mode, Sound mode,
+Sound out, Sleep timer, Wi-Fi and AirPlay. Move them to the dock like any app (hold OK, Move). See
+docs/LG.md, "LG's own controls on the dock".
+
 ## Kids mode
 
 New, since 0.13, and optional: it is off unless you set it up, and a household

@@ -7,7 +7,7 @@ const context = {
   STANDALONE: false, NIGHT: true, HIDDEN_TV: [], g: 0, lift: null,
   gridItems: [], gridEls: Array(12), hintFlash: '',
   resolveInputs: () => [], inputsTileItem: () => null, toolItems: () => [{ kind: 'gear' }],
-  moreItem: () => ({ kind: 'more' }), t: key => key,
+  moreItem: () => ({ kind: 'more' }), t: key => key, LG_TILES: {},
   renderGrid() { context.gridItems = context.dockList(); },
   paintFocus() {}, persistOrder() {}, flash() {},
   openAppMenu(app) { context.menuApp = app; }

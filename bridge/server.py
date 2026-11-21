@@ -2203,6 +2203,59 @@ async def h_popups_set(request):
     return ok(**_popups_state(t))
 
 
+# LG's own controls, for the home's LG tiles (an LG with the bridge only): GET reads the inputs and the
+# sound output, and says which picture and sound mode couch-tv set last (LG gives no way to read them);
+# POST {"picture_mode": "vivid"}, {"sound_mode": "movie"} or {"sound_output": "tv_speaker"} changes one.
+# The names are LG's own (lg.PICTURE_MODES, SOUND_MODES, SOUND_OUTPUTS).
+def _lg_controls_tv():
+    t = TVS.get(_current.get())
+    if not hasattr(t, "set_picture_mode"):
+        raise ApiError(400, "only an LG has these controls", key="err_lg_controls_unsupported")
+    return t
+
+
+async def _lg_state(t, inputs=True):
+    on = bool(t.connected and t.registered and t.is_on is not False)
+    return {"supported": True, "on": on,
+            "sound_output": await t.sound_output() if on else None,
+            "inputs": (await t.inputs() if on else []) if inputs else None,
+            "picture_mode": t.picture_mode_set, "sound_mode": t.sound_mode_set,
+            "picture_modes": list(lg.PICTURE_MODES), "sound_modes": list(lg.SOUND_MODES),
+            "sound_outputs": list(lg.SOUND_OUTPUTS)}
+
+
+async def h_lg_controls_get(request):
+    return ok(**await _lg_state(_lg_controls_tv()))
+
+
+async def h_lg_controls_set(request):
+    data = await body(request)
+    t = _lg_controls_tv()
+    setters = (("picture_mode", t.set_picture_mode), ("sound_mode", t.set_sound_mode), ("sound_output", t.set_sound_output))
+    chosen = [(k, fn) for k, fn in setters if k in data]
+    if len(chosen) != 1:
+        raise ApiError(400, "give one of picture_mode, sound_mode or sound_output", key="err_lg_one_control")
+    k, fn = chosen[0]
+    if not isinstance(data[k], str):
+        raise ApiError(400, f"{k} must be one of LG's names", key="err_lg_bad_value", vars={"value": str(data[k])})
+    try:
+        await fn(data[k])
+    except lg.LGError as e:
+        raise ApiError(502, f"the TV said no: {e}", key=getattr(e, "key", None), vars=getattr(e, "vars", None))
+    record_action(request, "lg_control", {k: data[k]}, True)
+    return ok(**await _lg_state(t, inputs=False))
+
+
+async def h_lg_wifi(request):
+    t = _lg_controls_tv()
+    try:
+        await t.open_wifi_settings()
+    except lg.LGError as e:
+        raise ApiError(502, f"the TV said no: {e}", key=getattr(e, "key", None), vars=getattr(e, "vars", None))
+    record_action(request, "lg_wifi", {}, True)
+    return ok(opened="wifi")
+
+
 async def h_say_design(request):
     data = await body(request)
     # the TV fetches it and always asks "Use this design?" first: someone at the TV says yes
@@ -5201,6 +5254,9 @@ def make_app():
     r.add_get("/api/tizen/next", h_tizen_next)
     r.add_post("/api/tizen/answer", h_tizen_answer)
     r.add_get("/api/webos/apps", h_webos_apps)
+    r.add_get("/api/lg/controls", h_lg_controls_get)
+    r.add_post("/api/lg/controls", h_lg_controls_set)
+    r.add_post("/api/lg/wifi", h_lg_wifi)
     r.add_get("/api/roku/apps", h_roku_apps)
     r.add_get("/api/roku/icon/{id}", h_roku_icon)
     r.add_get("/api/vega/keys", h_vega_keys)

@@ -95,6 +95,16 @@
       shown.push({ package: a.id, label: a.title });
     }
   });
+  // LG's own controls as tiles (app.js, LG_TILES there, names its tiles and opens them): picture and sound mode,
+  // the sound output, the inputs and the sleep timer need the bridge; Wi-Fi and AirPlay open LG's own pages.
+  // They come after the apps, so they start behind More apps and move to the dock like any app.
+  var LG_TILES = BRIDGE ? ["lg:inputs", "lg:picture", "lg:sound", "lg:soundout", "lg:sleep", "lg:wifi", "lg:airplay"]
+    : ["lg:wifi", "lg:airplay"];
+  LG_TILES.forEach(function (id) { shown.push({ package: id, label: id.slice(3) }); });
+  // LG apps and pages the tiles open: Wi-Fi without the bridge is Settings on Connection (the bridge goes on
+  // to the Wi-Fi page with keys), AirPlay is Home Dashboard (LG's own AirPlay app is only a black screen)
+  var LG_PAGES = { "lg:wifi": { id: "com.palm.app.settings", params: { target: "network" } },
+    "com.webos.app.homeconnect": { id: "com.webos.app.homeconnect" } };
   send("log", "apps on this TV: " + lgApps.length + ", shown: " + shown.map(function (a) { return a.label; }).join(", "));
 
   function bridgeLaunch(pkg) {
@@ -107,6 +117,15 @@
   }
 
   function launch(pkg) {
+    var page = LG_PAGES[pkg];
+    if (page) {
+      luna("luna://com.webos.applicationManager/launch", page.params ? { id: page.id, params: page.params } : { id: page.id }, function (r) {
+        if (r && r.returnValue) send("log", "opened " + page.id);
+        else { send("log", "open " + page.id + ": " + (r ? r.errorText || r.errorCode : "no answer") + ", asking the bridge"); bridgeLaunch(page.id); }
+      });
+      return true;
+    }
+    if (/^lg:/.test(pkg)) return false;
     var a = byPkg[pkg], m = MAP[pkg];
     var ids = a ? [a.id] : [];
     if (m) (m.ids || []).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
@@ -158,6 +177,7 @@
     iconUrl: iconUrl,
     bannerUrl: function () { return null; },
     extendDevMode: extendDevMode,
+    lgControls: !!BRIDGE,   // the bridge reads and changes LG's own settings (/api/lg/controls)
     kept: function (k) { try { return localStorage.getItem("tvos." + k); } catch (e) { return null; } },
     keep: function (k, v) { try { localStorage.setItem("tvos." + k, v); } catch (e) {} },
     // the input button goes through the bridge; a web app cannot open LG's input list

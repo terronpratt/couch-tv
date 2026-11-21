@@ -35,6 +35,7 @@
 //   banners=1           home.dock_banners: the Night dock shows each app's wide TV banner
 //   music=1             Now playing: a pretend song in Spotify (music=paused: paused; music=noart: no cover)
 //   newapp=1            an app turns up that this TV has not seen before (the New dot)
+//   lg=1                an LG with the bridge: its own controls as tiles (picture and sound mode, Sound out, Wi-Fi...)
 //   down                the bridge is not answering      offline=1   the saved copy, no bridge at all
 //   reset=1             forget everything this preview saved (orders, people, the look, Home settings)
 //   ha=1                smart home: a pretend Home Assistant with two rooms and three scenes
@@ -248,6 +249,12 @@
     return LOGOS.indexOf(pkg) >= 0 ? "../../remote/src/app-logos/" + pkg + ".png" : null;
   };
   window.MOCK_APPS = apps.map(function (a) { return { kind: "app", name: a[1], package: a[0], colour: a[2] }; });
+  // ?lg=1: an LG with the bridge, whose own controls come as tiles after the apps (lg/app/webos.js)
+  if (/[?&]lg=1/.test(location.search)) {
+    ["lg:inputs", "lg:picture", "lg:sound", "lg:soundout", "lg:sleep", "lg:wifi", "lg:airplay"].forEach(function (p) {
+      window.MOCK_APPS.push({ kind: "app", name: p.slice(3), package: p });
+    });
+  }
 
   // ---------- a pretend Home Assistant (smart home, smarthome.js) ----------
   // Stands in for the launcher's window.TVHA. Made up rooms and scenes, nothing real is switched.
@@ -376,6 +383,7 @@
   var sleepEnds = /[?&]sleep\b/.test(q) ? new Date(Date.now() + 42 * 60000).toISOString() : null;
   var picture = "calibrated";
   var popupsUntil = null;
+  var lgMock = { sound_output: "tv_speaker", picture_mode: null, sound_mode: null };
   // pretend songs for ?music= (made up, with the scenes as covers)
   var SONGS = [["Golden Hour Drive", "The Weekend Shifts", "scene-golden"], ["Low Tide", "Saltwater Radio", "scene-water"],
                ["Fog Lights", "Northern Rivers Club", "scene-fog"]];
@@ -483,6 +491,20 @@
         }
         if (path.indexOf("/api/bluetooth-audio") === 0) {
           return resolve({ ok: true, supported: true });
+        }
+        // LG's own controls (bridge/lg.py, what a real OLED65CX answered): ?lg=1 stands in an LG
+        if (path.indexOf("/api/lg/") === 0) {
+          if (!/[?&]lg=1/.test(location.search)) return reject({ status: 400, key: "err_lg_controls_unsupported", message: "only an LG has these controls" });
+          if (path.indexOf("/api/lg/wifi") === 0) return resolve({ ok: true, opened: "wifi" });
+          if (method === "POST") ["picture_mode", "sound_mode", "sound_output"].forEach(function (k) { if (k in body) lgMock[k] = body[k]; });
+          return resolve({ ok: true, supported: true, on: true, sound_output: lgMock.sound_output,
+            picture_mode: lgMock.picture_mode, sound_mode: lgMock.sound_mode,
+            inputs: [{ id: "HDMI_1", label: "HDMI 1", port: 1, connected: false, devices: [] },
+              { id: "HDMI_2", label: "HDMI 2", port: 2, connected: true, devices: ["Apple TV"] },
+              { id: "HDMI_3", label: "HDMI 3", port: 3, connected: false, devices: [] }],
+            picture_modes: ["vivid", "normal", "eco", "cinema", "sports", "game", "filmMaker", "expert1", "expert2"],
+            sound_modes: ["aiSoundPlus", "standard", "movie", "news", "sports", "music", "game"],
+            sound_outputs: ["tv_speaker", "external_optical", "external_arc", "bt_soundbar", "headphone"] });
         }
         // Do Not Disturb for an LG's pop-ups (bridge/lg.py): ?popups=1 stands in an LG
         if (path.indexOf("/api/popups") === 0) {
