@@ -27,6 +27,7 @@ import apps
 import config
 import agenda
 import custom_cards
+import trending
 import finder
 import history_import
 import kids
@@ -2541,6 +2542,23 @@ async def h_custom_cards(request):
     return ok(cards=await custom_cards.get(config.CUSTOM_CARDS, log, force=force))
 
 
+# ---------- trending on your apps (home.trending, bridge/trending.py) ----------
+async def h_trending(request):
+    """What is trending in the home's country on the apps this TV has, for the home's Keep watching
+    row. The TV home asks only while the row is switched on."""
+    pk = await installed_packages(wait=False)
+    known = pk is not None
+    have = {a["id"]: a for a in apps.APPS if a.get("jw") and (not known or is_installed(a))}
+    services = {jw for a in have.values() for jw in a["jw"]}
+
+    def app_of(service):
+        a = have.get(service)
+        return {"id": a["id"], "name": a["name"], "package": pkg_of(a)} if a else None
+
+    items, updated = await trending.get(_current.get(), services, app_of, known=known, log=log)
+    return ok(items=items, updated=updated)
+
+
 # ---------- app order, arranged from the phone ----------
 # The TV home reports the apps it has (home-apps.<tv>.json, in its default order); the phone saves
 # the order and where the "More apps" line sits (app-order.<tv>.json). Apps above the line show in
@@ -2701,6 +2719,8 @@ def clean_settings(s):
         out["now_playing"] = s["now_playing"]
     if isinstance(s.get("keep_watching"), bool):
         out["keep_watching"] = s["keep_watching"]
+    if isinstance(s.get("trending"), bool):
+        out["trending"] = s["trending"]
     if isinstance(s.get("ambient_music"), bool):
         out["ambient_music"] = s["ambient_music"]
     if isinstance(s.get("sun_sync"), bool):
@@ -5202,6 +5222,7 @@ def make_app():
     r.add_get("/api/weather", h_weather)
     r.add_get("/api/webdata", h_webdata)
     r.add_get("/api/custom-cards", h_custom_cards)
+    r.add_get("/api/trending", h_trending)
     r.add_get("/api/config", h_config)
     r.add_post("/api/home-apps", h_home_apps)
     r.add_get("/api/app-order", h_app_order_get)

@@ -132,6 +132,8 @@
   var WX_AMBIENT = true, WX_SUN_GRADE = true;
   // Now playing (#31), on unless switched off; the navigation sound: system, soft or off (#32)
   var NP_ON = true, KW_ON = true, SOUND_STYLE = "system", START_FOCUS = "people";
+  // Trending on your apps at the end of the Keep watching row (home.trending), off unless switched on
+  var TREND_ON = false;
   // Keep watching follows the app the remote is on (home.shelf_follows_app), off unless switched on
   var SHELF_FOLLOW = false;
   // Ambient sleep soundscapes (rain, fire, waves, brown noise)
@@ -533,9 +535,11 @@
     document.documentElement.classList.toggle("spotify-row", LOCAL_SPOTIFY);
     // the Keep watching row: Home settings win over home.keep_watching; off hides it and stops fetching it
     KW_ON = typeof ST.keep_watching === "boolean" ? ST.keep_watching : HOME.keep_watching !== false;
+    // Trending on your apps (bridge/trending.py): Home settings win over home.trending; off unless switched on
+    TREND_ON = typeof ST.trending === "boolean" ? ST.trending : HOME.trending === true;
     // an Inputs tile first in the dock (#154): Home settings win over home.input_tile; off unless switched on
     INPUT_TILE = typeof ST.input_tile === "boolean" ? ST.input_tile : HOME.input_tile === true;
-    document.documentElement.classList.toggle("kw-off", !KW_ON && !CARDS.length);
+    document.documentElement.classList.toggle("kw-off", !KW_ON && !extraCount());
     // the row follows the app the remote is on: Home settings win over home.shelf_follows_app; off unless switched on
     SHELF_FOLLOW = typeof ST.shelf_follows_app === "boolean" ? ST.shelf_follows_app : HOME.shelf_follows_app === true;
     if (!SHELF_FOLLOW) followPkg = null;
@@ -2266,11 +2270,11 @@
   function renderNp() {
     var el = $("np"), on = npVisible();
     el.classList.toggle("on", on);
-    if (LOOP) $("shelf-section").classList.toggle("empty", !rowHasCards() && !CARDS.length);   // Loop: a line at the top left, not a card
+    if (LOOP) $("shelf-section").classList.toggle("empty", !rowHasCards() && !extraCount());   // Loop: a line at the top left, not a card
     else if (NIGHT) {
       // the row shows while someone has a show on the go (or videos under the YouTube tile), or while a song plays
       var anyone = rowHasCards();
-      $("shelf-section").classList.toggle("empty", !anyone && !on);
+      $("shelf-section").classList.toggle("empty", !anyone && !on && !extraCount());   // custom cards and trending keep it too, as renderShelf has it
       $("np-slot").classList.toggle("on", on);
     }
     if (!on) { el.innerHTML = ""; npFit(""); return; }
@@ -3184,68 +3188,63 @@
   function renderShelf() {
     var track = $("shelf");
     data.shows = KW_ON ? visibleShows() : [];   // the whole row, or one app's cards while the remote follows it
+    TREND_SHOWN = trendList();
     if (typeof CouchDesign !== "undefined" && CouchDesign.dataChanged) CouchDesign.dataChanged("shows", [who, data.shows.map(function (x) { return x.title + (x.progress || ""); })]);
     var anyone = rowHasCards();
     // nobody has anything on the go: no empty box, the photo has the space (unless Now playing
     // is up at night). The people switcher stays: with nothing yet (Netflix tells Android nothing on
     // some TVs, issue #23) it is the only way to say who is watching before anything is played.
-    $("shelf-section").classList.toggle("empty", !anyone && !(NIGHT && !LOOP && npVisible()) && !CARDS.length);
-    // custom cards keep the row (and its heading) even with Keep watching switched off
-    document.documentElement.classList.toggle("kw-off", !KW_ON && !CARDS.length);
+    $("shelf-section").classList.toggle("empty", !anyone && !(NIGHT && !LOOP && npVisible()) && !extraCount());
+    // custom cards and trending keep the row (and its heading) even with Keep watching switched off
+    document.documentElement.classList.toggle("kw-off", !KW_ON && !extraCount());
     var following = followName();
-    $("shelf-title").textContent = following ? t("recently_on", { app: following }) : t(data.shows.length || !CARDS.length ? "keep_watching" : "custom_cards");
+    $("shelf-title").textContent = following ? t("recently_on", { app: following }) :
+      t(data.shows.length ? "keep_watching" : CARDS.length ? "custom_cards" : TREND_SHOWN.length ? "trending" : "keep_watching");
     shelfShown = shelfKey();
     renderPeople();
-    if (!KW_ON) { track.innerHTML = ""; shelfEls = []; addCards(track); return; }   // row switched off: only the custom cards, if any
+    if (!KW_ON) { track.innerHTML = ""; shelfEls = []; addCards(track); return; }   // row switched off: only the custom cards and trending, if any
     if (!data.shows.length) {
       var name = PEOPLE[whoIndex()].name;
-      track.innerHTML = CARDS.length ? "" : '<p class="shelf-none">' + esc(peopleCount() < 2 ? t("nothing_yet") : t("nothing_for", { name: name })) + "</p>";
+      track.innerHTML = extraCount() ? "" : '<p class="shelf-none">' + esc(peopleCount() < 2 ? t("nothing_yet") : t("nothing_for", { name: name })) + "</p>";
       shelfEls = [];
       addCards(track);
       return;
     }
+    track.innerHTML = data.shows.map(showTile).join("");
+    shelfEls = Array.prototype.slice.call(track.children);
+    addCards(track);
+  }
+
+  // One card of the row, in the look on screen; Keep watching and trending (addCards) draw the same way
+  function showTile(it) {
     if (NIGHT && LOOP) {
       // bare 320x180 thumbnails, the title and the app under each; no thumbnail: a plate with the app's icon
-      track.innerHTML = data.shows.map(function (it) {
-        var art = slim(it.backdrop || it.poster), pkg = it.app && it.app.package, ic = pkg ? iconUrl(pkg) : null;
-        // a picture that fails is asked for again (#274), through data-err as in the other looks, never inline onerror
-        var inner = art ? '<img class="thumb" src="' + esc(art) + '" alt="" decoding="async" data-err="kwretry">' +
-            (ic ? '<img class="lbadge" src="' + esc(ic) + '" alt="" data-err="remove">' : "")
-          : (ic ? '<img class="picon" src="' + esc(ic) + '" alt="" data-err="remove">' : "");
-        return '<div class="tile lcard"><div class="lthumb' + (art ? "" : " plate") + '">' + inner +
-          (it.progress ? '<span class="lbar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></span>' : "") +
-          "</div><b>" + esc(it.title) + "</b><i>" + esc(loopSub(it)) + "</i></div>";
-      }).join("");
-      shelfEls = Array.prototype.slice.call(track.children);
-      addCards(track);
-      return;
+      var lart = slim(it.backdrop || it.poster), lpkg = it.app && it.app.package, ic = lpkg ? iconUrl(lpkg) : null;
+      // a picture that fails is asked for again (#274), through data-err as in the other looks, never inline onerror
+      var inner = lart ? '<img class="thumb" src="' + esc(lart) + '" alt="" decoding="async" data-err="kwretry">' +
+          (ic ? '<img class="lbadge" src="' + esc(ic) + '" alt="" data-err="remove">' : "")
+        : (ic ? '<img class="picon" src="' + esc(ic) + '" alt="" data-err="remove">' : "");
+      return '<div class="tile lcard"><div class="lthumb' + (lart ? "" : " plate") + '">' + inner +
+        (it.progress ? '<span class="lbar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></span>' : "") +
+        "</div><b>" + esc(it.title) + "</b><i>" + esc(loopSub(it)) + "</i></div>";
     }
     if (NIGHT) {
       // lock screen notifications: glass cards, three in view, the row slides past the third
-      track.innerHTML = data.shows.map(function (it) {
-        var art = slim(it.backdrop || it.poster), pkg = it.app && it.app.package;
-        var ep = it.kind === "video" ? t("video_card") : it.season && it.episode ? "S" + it.season + " E" + it.episode : (it.episode_title || "");
-        return '<div class="tile ncard">' +
-          (art ? '<img class="thumb" src="' + esc(art) + '" alt="" decoding="async" data-err="kwretry">' : '<span class="thumb none"></span>') +
-          '<div class="t"><div class="nap">' + (pkg && iconUrl(pkg) ? '<img src="' + esc(iconUrl(pkg)) + '" alt="" data-err="remove">' : "") +
-          esc(it.app ? it.app.name : "") + "</div><b>" + esc(it.title) + "</b>" + (ep ? "<i>" + esc(ep) + "</i>" : "") +
-          (it.progress ? '<span class="nbar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></span>' : "") + "</div></div>";
-      }).join("");
-      shelfEls = Array.prototype.slice.call(track.children);
-      addCards(track);
-      return;
+      var nart = slim(it.backdrop || it.poster), npkg = it.app && it.app.package;
+      var ep = it.kind === "video" ? t("video_card") : it.season && it.episode ? "S" + it.season + " E" + it.episode : (it.episode_title || "");
+      return '<div class="tile ncard">' +
+        (nart ? '<img class="thumb" src="' + esc(nart) + '" alt="" decoding="async" data-err="kwretry">' : '<span class="thumb none"></span>') +
+        '<div class="t"><div class="nap">' + (npkg && iconUrl(npkg) ? '<img src="' + esc(iconUrl(npkg)) + '" alt="" data-err="remove">' : "") +
+        esc(it.app ? it.app.name : "") + "</div><b>" + esc(it.title) + "</b>" + (ep ? "<i>" + esc(ep) + "</i>" : "") +
+        (it.progress ? '<span class="nbar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></span>' : "") + "</div></div>";
     }
-    track.innerHTML = data.shows.map(function (it) {
-      var art = slim(it.backdrop || it.poster);
-      var pkg = it.app && it.app.package;
-      var badge = pkg && iconUrl(pkg) ? '<span class="badge"><img src="' + esc(iconUrl(pkg)) + '" alt="" data-err="parent"></span>' : "";
-      var bar = it.progress ? '<span class="bar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></span>' : "";
-      return '<div class="tile show"><div class="face">' +
-        (art ? '<img src="' + esc(art) + '" alt="" decoding="async" data-err="kwretry">' : '<span class="no-art">' + esc(it.title) + "</span>") +
-        badge + bar + '</div><div class="caption"><b>' + esc(it.title) + "</b><span>" + esc(subtitle(it)) + "</span></div></div>";
-    }).join("");
-    shelfEls = Array.prototype.slice.call(track.children);
-    addCards(track);
+    var art = slim(it.backdrop || it.poster);
+    var pkg = it.app && it.app.package;
+    var badge = pkg && iconUrl(pkg) ? '<span class="badge"><img src="' + esc(iconUrl(pkg)) + '" alt="" data-err="parent"></span>' : "";
+    var bar = it.progress ? '<span class="bar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></span>' : "";
+    return '<div class="tile show"><div class="face">' +
+      (art ? '<img src="' + esc(art) + '" alt="" decoding="async" data-err="kwretry">' : '<span class="no-art">' + esc(it.title) + "</span>") +
+      badge + bar + '</div><div class="caption"><b>' + esc(it.title) + "</b><span>" + esc(subtitle(it)) + "</span></div></div>";
   }
 
   // ---------------- custom cards (home.custom_cards, cards.js; idea from geissmannz on Instagram) ----------------
@@ -3254,7 +3253,13 @@
   // link through the same /api/launch the app tiles use. Off (no cards, no fetching) unless set.
   var CARDS = [];
   function cardAt(i) { return i >= data.shows.length ? CARDS[i - data.shows.length] || null : null; }
+  // the cards after Keep watching: the custom cards, then trending
+  function extraCount() { return CARDS.length + TREND_SHOWN.length; }
   function addCards(track) {
+    addCustomCards(track);
+    addTrend(track);
+  }
+  function addCustomCards(track) {
     CARDS.forEach(function (c) {
       var el = document.createElement("div");
       var img = null;
@@ -3338,6 +3343,81 @@
     if (OFFLINE) { direct(); return; }
     var q = force ? "?force=1" : "";
     api("GET", "/api/custom-cards" + q, null, 9000).then(function (j) { setCards(CC.clean(j.cards || [])); }, direct);
+  }
+
+  // ---------------- trending on your apps (home.trending, bridge/trending.py; idea from GlassOS's Top Shelf) ----------------
+  // What is trending this week in the home's country, on the apps this TV has, after the custom cards at
+  // the end of the Keep watching row. Only from the bridge (it asks JustWatch at most every 6 hours);
+  // the posters load from JustWatch's picture host, as Keep watching's do. Never while kids mode is
+  // on or a kid's profile is watching (trending has no age rating), nor while the row follows one app.
+  // OK plays the title in its app through POST /api/play. Off (no tiles, no asking) unless switched on.
+  var TREND = [], TREND_SHOWN = [], TREND_EVERY_MIN = 30;
+  function kidWatching() {
+    if (NOBODY) return false;
+    var p = PEOPLE.filter(function (x) { return x.id === who; })[0];
+    return !!(p && (p.kid || (window.KidsMode && window.KidsMode.isKid && window.KidsMode.isKid(p))));
+  }
+  // the trending tiles the row shows now: none of the titles already in Keep watching
+  function trendList() {
+    if (!TREND_ON || !TREND.length || OFFLINE || kidsOn() || kidWatching() || followName()) return [];
+    var have = {};
+    data.shows.forEach(function (x) { have[String(x.title || "").toLowerCase()] = true; });
+    return TREND.filter(function (x) { return !have[String(x.title || "").toLowerCase()]; });
+  }
+  function trendAt(i) {
+    var k = i - data.shows.length - CARDS.length;
+    return k >= 0 ? TREND_SHOWN[k] || null : null;
+  }
+  // a tile in the look on screen, with "Trending" where Keep watching has the episode
+  function trendTile(it) {
+    return showTile({ title: it.title, poster: it.poster, backdrop: it.backdrop, app: it.app, episode_title: t("trending_tag") });
+  }
+  function addTrend(track) {
+    TREND_SHOWN.forEach(function (it) {
+      var box = document.createElement("div");
+      box.innerHTML = trendTile(it);
+      var el = box.firstChild;
+      el.className += " trend";
+      track.appendChild(el);
+      shelfEls.push(el);
+    });
+  }
+  // only what the bridge sends that a tile can use: a title, http(s) pictures, an app it knows
+  function cleanTrend(list) {
+    var https = /^https?:\/\/[^\s'"<>\\`]+$/i;
+    return (Array.isArray(list) ? list : []).filter(function (x) {
+      return x && typeof x.title === "string" && x.title && x.app && typeof x.app.name === "string" && typeof x.service === "string";
+    }).slice(0, 12).map(function (x) {
+      return { id: String(x.id || ""), title: x.title.slice(0, 120), service: x.service,
+        poster: https.test(x.poster || "") ? x.poster : "", backdrop: https.test(x.backdrop || "") ? x.backdrop : "",
+        app: { id: String(x.app.id || ""), name: x.app.name, package: typeof x.app.package === "string" ? x.app.package : "" } };
+    });
+  }
+  function setTrend(list) {
+    var before = JSON.stringify(TREND);
+    TREND = list;
+    if (JSON.stringify(list) === before) return;
+    // redraw now only where it cannot pull anything from under the remote, as setCards does
+    if (zone === "shelf" || zone === "grid" || zone === "people" || zone === "quick" || zone === "np") {
+      renderShelf();
+      renderNp();
+      s = Math.max(0, Math.min(s, shelfEls.length - 1));
+      paintFocus();
+    }
+  }
+  function refreshTrend() {
+    if (!TREND_ON || OFFLINE) { if (TREND.length) setTrend([]); return; }
+    api("GET", "/api/trending", null, 20000).then(function (j) { setTrend(cleanTrend(j.items)); }, function () {});   // a failed ask keeps the tiles
+  }
+  function openTrend(it) {
+    status(t("opening_in", { title: it.title, app: it.app.name }), true);
+    api("POST", "/api/play", { title: it.title, service: it.service, who: NOBODY ? "both" : who }, 60000)
+      .then(function (res) { status(res.note ? tBridge(res.note_key, res.note_vars, res.note) : ""); })
+      .catch(function (e) {
+        // the bridge can't find it: at least open the app
+        if (TV && it.app.package && TV.launch(it.app.package)) { status(""); return; }
+        status(tBridge(e.key, e.vars, e.message));
+      });
   }
 
   // ---------------- apps ----------------
@@ -4150,8 +4230,11 @@
         renderHint();
         return;
       }
-      setBg(data.shows[s].backdrop || data.shows[s].poster, true);
-      hero(data.shows[s]);
+      var sh = data.shows[s] || trendAt(s);   // a Keep watching card, or a trending one after the custom cards
+      if (sh) {
+        setBg(sh.backdrop || sh.poster, true);
+        hero(sh.app && trendAt(s) ? { title: sh.title, app: sh.app, episode_title: t("trending_tag") } : sh);
+      }
       $("place").style.visibility = "hidden";
     } else {
       zone = "grid";
@@ -4580,6 +4663,7 @@
     }
     if (zone === "shelf") {
       if (cardAt(s)) { openCard(cardAt(s)); return; }
+      if (trendAt(s)) { openTrend(trendAt(s)); return; }
       var it = data.shows[s];
       if (!it) return;
       status(it.app ? t("opening_in", { title: it.title, app: it.app.name }) : t("opening", { title: it.title }), true);
@@ -4793,6 +4877,7 @@
     paintFocus();
     resetIdlePhoto();
     refreshCards(true);
+    refreshTrend();
   }
 
   // ---- rows ----
@@ -5082,7 +5167,7 @@
       scenes: SCENES.map(function (x) { return x.id; }), builtIn: BUILT_IN.map(function (x) { return x.id; }),
       scene_seconds: SCENE_MS / 1000, clock24: CLOCK24, clock_style: CLOCK_LIQUID ? "liquid" : undefined,
       glass: GLASS, glass_icons: GLASS_ICONS, glass_amount: GLASS_AMT, ambient_weather: WX_AMBIENT, ambient_sun_grade: WX_SUN_GRADE,
-      lighter: LIGHTER, keep_watching: KW_ON, input_tile: INPUT_TILE, now_playing: NP_ON, dock_size: DOCK_APPS, dock_style: DOCK_MAC ? "mac" : "classic", moving_tiles: MOVING,
+      lighter: LIGHTER, keep_watching: KW_ON, trending: TREND_ON, input_tile: INPUT_TILE, now_playing: NP_ON, dock_size: DOCK_APPS, dock_style: DOCK_MAC ? "mac" : "classic", moving_tiles: MOVING,
       dock: arr.items.slice(0, arr.line).filter(function (it) { return !it.kind || it.kind === "app"; }).map(function (it) { return it.package; }),
       design: CFG.design && typeof CouchDesign !== "undefined" && CouchDesign.on() ? CFG.design : null
     };
@@ -5247,7 +5332,7 @@
     // the whole Keep watching row, heading and all (home.keep_watching): off closes the gap and stops fetching it
     rows.push({ kind: "toggle", key: "keep-watching", label: t("keep_show"), value: KW_ON ? t("on") : t("off"), act: function () {
       KW_ON = !KW_ON; ST.keep_watching = KW_ON; saveSettings();
-      document.documentElement.classList.toggle("kw-off", !KW_ON && !CARDS.length);
+      document.documentElement.classList.toggle("kw-off", !KW_ON && !extraCount());
       if (!KW_ON) { data.shows = []; shelfEls = []; s = 0; }
       renderShelf(); renderNp();
     } });
@@ -5259,6 +5344,12 @@
     rows.push({ kind: "toggle", key: "shelf-follows-app", label: t("shelf_follow"), sub: t("shelf_follow_sub"), value: SHELF_FOLLOW ? t("on") : t("off"), act: function () {
       SHELF_FOLLOW = !SHELF_FOLLOW; ST.shelf_follows_app = SHELF_FOLLOW; saveSettings();
       if (!SHELF_FOLLOW && followPkg) { followPkg = null; renderShelf(); }   // the whole row again, straight away
+    } });
+    // Trending on your apps at the end of the row (home.trending): asks the bridge only while on
+    if (!OFFLINE) rows.push({ kind: "toggle", key: "trending", label: t("trending_show"), sub: t("trending_sub"), value: TREND_ON ? t("on") : t("off"), act: function () {
+      TREND_ON = !TREND_ON; ST.trending = TREND_ON; saveSettings();
+      if (TREND_ON) refreshTrend(); else { TREND = []; TREND_SHOWN = []; s = 0; }
+      renderShelf(); renderNp();
     } });
     rows.push({ kind: "cycle", key: "start-focus", label: t("start_focus"), sub: t("start_focus_sub"),
       value: t("start_focus_" + START_FOCUS), act: function () {
@@ -7218,7 +7309,7 @@
     noDream: function () { note(t("no_dream")); },
     // the remote's Settings/gear key, caught by the launcher natively (MainActivity.dispatchKeyEvent)
     settingsKey: function () { blip(0, 0); settingsKey(); },
-    resume: function () { PAGE_PAUSED = false; clock(); designVideo("away", false); toggleScreenOff(false); setIdleAmbient(false); resetSmartIdle(); okReset(); refresh(); if (!OFFLINE) refreshQuick(); refreshWeather(); startVideo(); sceneVideos(true); refreshMusic(); refreshCards(true); if (window.AmbientWeather) window.AmbientWeather.resume(); resetIdlePhoto(); },
+    resume: function () { PAGE_PAUSED = false; clock(); designVideo("away", false); toggleScreenOff(false); setIdleAmbient(false); resetSmartIdle(); okReset(); refresh(); if (!OFFLINE) refreshQuick(); refreshWeather(); startVideo(); sceneVideos(true); refreshMusic(); refreshCards(true); refreshTrend(); if (window.AmbientWeather) window.AmbientWeather.resume(); resetIdlePhoto(); },
     // an app is in front: the video background stops until the home is back
     // (and a design's video background lets go of the TV's decoder, which the app may need)
     pause: function () { saveFocusNow(); PAGE_PAUSED = true; pauseVideo(); designVideo("away", true); },
@@ -7545,6 +7636,11 @@
     if (HOME.custom_cards && window.CustomCards) {
       setTimeout(refreshCards, 1500);
       setInterval(refreshCards, window.CustomCards.EVERY_MIN * 60000);
+    }
+    // trending on your apps (home.trending): the bridge keeps the list 6 hours, so asking is cheap
+    if (!OFFLINE) {
+      setTimeout(refreshTrend, 2000);
+      setInterval(refreshTrend, TREND_EVERY_MIN * 60000);
     }
     var cached = load();
     if (cached) { data.showsBy = cached.showsBy || data.showsBy; data.videosBy = cached.videosBy || data.videosBy; data.screens = cached.screens || []; data.order = cached.order || null; }

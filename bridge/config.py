@@ -487,6 +487,9 @@ def _home(h):
     # false hides the whole Keep watching row and stops the home asking for it. Home settings win over it.
     if isinstance(h.get("keep_watching"), bool):
         out["keep_watching"] = h["keep_watching"]
+    # true adds Trending on your apps to the end of that row (bridge/trending.py). Home settings win over it.
+    if isinstance(h.get("trending"), bool):
+        out["trending"] = h["trending"]
     # true puts an Inputs tile first in the dock (#154). Home settings win over it.
     if isinstance(h.get("input_tile"), bool):
         out["input_tile"] = h["input_tile"]
