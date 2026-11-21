@@ -4809,6 +4809,9 @@
   // ccLift: the id of a tile picked up with a long press of OK, to move it around the grid (OK or Back puts
   // it down). The order is kept in Home settings (ST.cc_order), so the phone and a cleared TV keep it too.
   var ccLift = null;
+  // a line in the panel's own header (how to move a tile, then "Saved."): the screen's hint line can sit behind
+  // the panel, which floats over it
+  var ccNote = "", ccNoteTimer = null;
   function ccOpenList(title, rows, i) { ccSub = { title: title, rows: rows, i: i || 0 }; renderGear(); }
   // Do Not Disturb holds an LG's pop-ups over other apps (bridge/lg.py popup), read from the bridge each
   // time the panel opens: {supported, until (ms or null), busy}
@@ -4881,7 +4884,7 @@
     var it = gearItems()[gi];
     if (!it || it.foot) return false;
     ccLift = it.id;
-    hintFlash = t("cc_lift_hint"); renderHint();
+    ccNote = "";
     renderGear();
     return true;
   }
@@ -4904,10 +4907,12 @@
   function ccDrop() {
     if (!ccLift) return;
     ccLift = null;
-    hintFlash = ""; renderHint();
     saveSettings();
-    if (zone === "gear") renderGear();
-    flash(t("saved"));
+    if (zone !== "gear") { flash(t("saved")); return; }   // closed: the screen's own hint line says it
+    ccNote = t("saved");
+    clearTimeout(ccNoteTimer);
+    ccNoteTimer = setTimeout(function () { ccNote = ""; if (zone === "gear" && !ccSub) renderGear(); }, 2500);
+    renderGear();
   }
 
   // Do Not Disturb: on for two hours (it always runs out), or off again
@@ -5017,7 +5022,9 @@
     var items = gearItems();
     if (gi >= items.length) gi = items.length - 1;
     gearShown = items.map(function (it) { return it.id; });
-    var html = '<div class="cc-h"><i>' + ICONS.sliders + "</i><b>" + esc(t("cc_title")) + '</b></div><div class="cc-grid">', foot = false;
+    var note = ccLift ? t("cc_lift_hint") : ccNote;
+    var html = '<div class="cc-h"><i>' + ICONS.sliders + "</i><b>" + esc(t("cc_title")) + "</b>" + (note ? "<small>" + esc(note) + "</small>" : "") +
+      '</div><div class="cc-grid">', foot = false;
     items.forEach(function (it, i) {
       if (it.foot && !foot) { html += '</div><div class="cc-foot">'; foot = true; }
       var cls = "cc-i " + (it.foot ? "cc-f" : "cc-t") + (it.on ? " on" : "") + (i === gi ? " focus" : "") + (it.id === ccLift ? " lifted" : "");
