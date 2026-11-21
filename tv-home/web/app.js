@@ -4831,7 +4831,8 @@
     return 0;
   }
   function ccClose(fn) { return function () { closeGear(); paintFocus(); fn(); }; }
-  function gearItems() {
+  // all: the hidden ones too (Home settings, Controls panel lists them to bring them back)
+  function gearItems(all) {
     var items = [], m = minutesLeft();
     if (!OFFLINE || nativeSleep()) {
       items.push({ id: "sleep", ic: ICONS.moon, ti: m ? t("off_in", { m: m }) : t("sleep_timer"), on: !!m,
@@ -4866,6 +4867,7 @@
     // LG's Developer Mode Extend, only with no bridge: with one, the bridge extends it every day
     if (OFFLINE && devOn()) items.push({ id: "extend", ic: ICONS.devmode, ti: t(devBusy ? "dev_extending" : "dev_extend"), act: ccClose(devExtend) });
     items = ccOrdered(items);
+    if (!all) items = items.filter(function (it) { return ccHidden().indexOf(it.id) < 0; });
     items.push({ id: "home", foot: true, ic: ICONS.sliders, ti: t("gear_home"), sub: updReady() ? t("upd_gear", { v: UPD.latest, c: UPD.current || "" }) : "", act: openSettings });
     items.push({ id: "tv", foot: true, ic: ICONS.gear, ti: t("gear_tv"), act: openTvSettings });
     return items;
@@ -4880,16 +4882,41 @@
       .sort(function (a, b) { return rank(a.it) - rank(b.it) || a.i - b.i; })
       .map(function (x) { return x.it; });
   }
-  // a long press of OK on a tile picks it up (Home settings and TV settings along the bottom stay put)
+  // the tiles hidden from the panel (Home settings, Controls panel brings them back)
+  function ccHidden() { return Array.isArray(ST.cc_hidden) ? ST.cc_hidden : []; }
+  // a tile's name in a list: its plain name, not what it says now ("Off in 30 min")
+  var CC_NAMES = { sleep: "sleep_timer", screen_off: "screen_off", soundscape: "soundscape", dnd: "dnd", input: "input",
+    picture: "picture_mode", look: "quick_look", network: "network", bluetooth: "bluetooth", headphones: "headphones",
+    screensaver: "quick_screensaver", extend: "dev_extend", lg_picture: "lg_picture", lg_sound: "lg_sound",
+    lg_soundout: "lg_soundout", lg_wifi: "lg_wifi", lg_airplay: "lg_airplay" };
+  function ccName(id) { return CC_NAMES[id] ? t(CC_NAMES[id]) : id; }
+  // a long press of OK on a tile: Move or Hide, as a short list in the panel (Home settings and TV settings
+  // along the bottom stay put)
   function gearHold() {
     if (ccSub) return false;
     if (ccLift) { ccDrop(); return true; }
     var it = gearItems()[gi];
     if (!it || it.foot) return false;
-    ccLift = it.id;
-    ccNote = "";
-    renderGear();
+    var id = it.id;
+    ccOpenList(ccName(id), [
+      { label: t("cc_move"), sub: t("cc_lift_hint"), icon: ICONS.updown, fn: function () { ccSub = null; ccLift = id; ccNote = ""; renderGear(); } },
+      { label: t("cc_hide"), sub: t("cc_hide_sub"), icon: ICONS.screen_off, fn: function () { ccSub = null; ccHide(id); } }
+    ], 0);
     return true;
+  }
+  function ccHide(id) {
+    var h = ccHidden().slice();
+    if (h.indexOf(id) < 0) h.push(id);
+    ST.cc_hidden = h.slice(0, 40);
+    saveSettings();
+    ccSay(t("cc_hidden_note"));
+  }
+  // a line in the panel's header for a moment
+  function ccSay(text) {
+    ccNote = text;
+    clearTimeout(ccNoteTimer);
+    ccNoteTimer = setTimeout(function () { ccNote = ""; if (zone === "gear" && !ccSub) renderGear(); }, 3000);
+    if (zone === "gear") renderGear();
   }
   // the arrows carry the picked-up tile: left and right one place, up and down a row, inside the grid
   function ccCarry(dx, dy) {
@@ -4912,10 +4939,7 @@
     ccLift = null;
     saveSettings();
     if (zone !== "gear") { flash(t("saved")); return; }   // closed: the screen's own hint line says it
-    ccNote = t("saved");
-    clearTimeout(ccNoteTimer);
-    ccNoteTimer = setTimeout(function () { ccNote = ""; if (zone === "gear" && !ccSub) renderGear(); }, 2500);
-    renderGear();
+    ccSay(t("saved"));
   }
 
   // Do Not Disturb: on for two hours (it always runs out), or off again
@@ -5100,7 +5124,7 @@
   // also on the computer (/api/settings), so the phone and the TV agree.
   var ST_KEY = "tvhome.settings";
   var SECS = [["language", "globe"], ["location", "pin"], ["weather", "cloud"], ["look", "look"],
-    ["apps", "apps"], ["people", "person"], ["quick", "bolt"], ["designer", "designer"], ["about", "info"]];
+    ["apps", "apps"], ["people", "person"], ["quick", "bolt"], ["controls", "sliders"], ["designer", "designer"], ["about", "info"]];
   var SET = { col: "secs", sec: 0, ri: 0, keyFocus: null, sub: null, lift: null, confirm: null, dirty: false, typing: null,
     msg: "", geo: { q: "", list: null, busy: false, err: false } };
   var REPO_URL = "github.com/Seagey/couch-tv";
@@ -5205,6 +5229,7 @@
     if (id === "apps") return appsRows();
     if (id === "people") return peopleRows();
     if (id === "quick") return quickRows();
+    if (id === "controls") return controlsRows();
     return aboutRows();
   }
   function footballRows() {
@@ -6006,6 +6031,26 @@
     if (i < 0 || j < 0 || j >= l.length) return;
     l[i] = l[j]; l[j] = q;
     setQuick(l);
+  }
+
+  // ---- the Controls panel: which tiles it shows ----
+  // the ones this TV can show, in the panel's order, then any hidden that it cannot show now (so they can be
+  // brought back); ticked shows it. Home settings and TV settings are always there, so they are not listed.
+  function controlsRows() {
+    var hidden = ccHidden(), ids = gearItems(true).filter(function (it) { return !it.foot; }).map(function (it) { return it.id; });
+    ids = ids.concat(hidden.filter(function (id) { return ids.indexOf(id) < 0 && CC_NAMES[id]; }));
+    var rows = ids.map(function (id) {
+      return { kind: "check", key: "cc:" + id, label: ccName(id), checked: hidden.indexOf(id) < 0, act: function () { ccToggle(id); } };
+    });
+    rows.push(info("cc-note", t("cc_set_note")));
+    return rows;
+  }
+  function ccToggle(id) {
+    var h = ccHidden().slice(), i = h.indexOf(id);
+    if (i >= 0) h.splice(i, 1); else h.push(id);
+    ST.cc_hidden = h.slice(0, 40);
+    saveSettings();
+    renderSettings();
   }
 
   // ---- about ----

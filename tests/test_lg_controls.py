@@ -138,6 +138,7 @@ class PanelOrder(unittest.TestCase):
         out = server.clean_settings({"cc_order": ["lg_wifi", "sleep", "sleep", "Bad id", "x" * 30, 3, "look"]})
         self.assertEqual(out["cc_order"], ["lg_wifi", "sleep", "look"])
         self.assertNotIn("cc_order", server.clean_settings({"cc_order": "sleep"}))
+        self.assertEqual(server.clean_settings({"cc_hidden": ["soundscape", "Bad", "soundscape"]})["cc_hidden"], ["soundscape"])
 
 
 class ControlsHttp(AioHTTPTestCase):

@@ -163,6 +163,9 @@ assert.strictEqual(at(5, 0, 1), 8);
   assert(start.indexOf('home') >= 6, 'enough tiles for two rows: ' + start.join(','));
   r.api.gi(0);
   assert.strictEqual(r.api.gearHold(), true);
+  assert.deepStrictEqual(r.api.sub().rows.map((x) => x.label), ['cc_move', 'cc_hide'], 'a long press asks Move or Hide');
+  r.api.sub().rows[0].fn();   // Move
+  assert.strictEqual(r.api.sub(), null);
   assert.strictEqual(r.api.lifted(), start[0]);
   assert.strictEqual(r.api.gearMove(-1, 0), false, 'the first place is an end');
   assert.strictEqual(r.api.gearMove(1, 0), true);
@@ -180,6 +183,17 @@ assert.strictEqual(at(5, 0, 1), 8);
   const again = build({ offline: false, st: { cc_order: ['look', 'sleep'] }, sound: true, dnd: 'off', picture: true, bt: true });
   assert.deepStrictEqual(ids(again).slice(0, 2), ['look', 'sleep']);
   assert.deepStrictEqual(ids(again).filter((x) => x !== 'look' && x !== 'sleep'), start.filter((x) => x !== 'look' && x !== 'sleep'));
+  // Hide takes it out of the panel (kept with Home settings); gearItems(true) still has it, for Home settings
+  const hs = {};
+  const h = build({ offline: false, st: hs, sound: true });
+  const before = ids(h);
+  h.api.gi(before.indexOf('soundscape'));
+  h.api.gearHold();
+  h.api.sub().rows[1].fn();   // Hide
+  assert.deepStrictEqual(hs.cc_hidden, ['soundscape']);
+  assert(!ids(h).includes('soundscape'), 'hidden from the panel');
+  assert(h.api.gearItems(true).some((i) => i.id === 'soundscape'), 'still listed for Home settings');
+  assert(ids(h).includes('home') && ids(h).includes('tv'), 'Home settings and TV settings always stay');
   // Home settings and TV settings along the bottom stay put
   const f = build({ offline: false });
   f.api.gi(ids(f).indexOf('home'));

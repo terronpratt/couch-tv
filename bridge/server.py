@@ -2822,6 +2822,8 @@ def clean_settings(s):
         out["quick"] = [x for x in dict.fromkeys(s["quick"]) if x in config.QUICK_IDS]
     if isinstance(s.get("cc_order"), list):   # the Controls panel's tiles, as arranged with a long press of OK
         out["cc_order"] = [x for x in dict.fromkeys(s["cc_order"]) if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]{0,23}", x)][:40]
+    if isinstance(s.get("cc_hidden"), list):   # the Controls panel's tiles hidden with a long press of OK
+        out["cc_hidden"] = [x for x in dict.fromkeys(s["cc_hidden"]) if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]{0,23}", x)][:40]
     sc = s.get("soundscape")
     if isinstance(sc, dict) and sc.get("type") in config.SOUNDSCAPE_TYPES:
         out["soundscape"] = {"type": sc["type"], "volume": config._float(sc.get("volume"), 0.5, 0.0, 1.0),
