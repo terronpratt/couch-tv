@@ -59,76 +59,72 @@ class PickTests(unittest.TestCase):
 class GetTests(unittest.TestCase):
     def setUp(self):
         trending._cache.clear()
-        trending._locks.clear()
-
-    def run_get(self, *a, **kw):
-        return asyncio.run(trending.get(*a, **kw))
+        trending._lock = None
 
     def test_asks_once_then_answers_from_cache(self):
         fetch = mock.AsyncMock(return_value=[title("FROM", ("netflix", "subscription"))])
         with mock.patch.object(trending, "fetch", fetch):
-            items, updated = self.run_get("tv1", {"nfx"}, app_of)
-            again, _ = self.run_get("tv1", {"nfx"}, app_of)
+            items, updated = asyncio.run(trending.get(app_of))
+            again, _ = asyncio.run(trending.get(app_of))
         self.assertEqual(fetch.await_count, 1)
         self.assertEqual(items, again)
         self.assertEqual(items[0]["title"], "FROM")
         self.assertTrue(updated)
 
-    def test_each_tv_has_its_own_list(self):
-        fetch = mock.AsyncMock(return_value=[title("FROM", ("netflix", "subscription"))])
+    def test_one_list_for_every_tv_picked_per_tv(self):
+        fetch = mock.AsyncMock(return_value=[title("FROM", ("netflix", "subscription")),
+                                             title("Andor", ("disney", "subscription"))])
+        only_disney = lambda s: DISNEY if s == "disney" else None
         with mock.patch.object(trending, "fetch", fetch):
-            self.run_get("tv1", {"nfx"}, app_of)
-            self.run_get("tv2", {"nfx"}, app_of)
-        self.assertEqual(fetch.await_count, 2)
-
-    def test_new_apps_ask_again(self):
-        fetch = mock.AsyncMock(return_value=[])
-        with mock.patch.object(trending, "fetch", fetch):
-            self.run_get("tv1", {"nfx"}, app_of)
-            self.run_get("tv1", {"nfx", "dnp"}, app_of)
-        self.assertEqual(fetch.await_count, 2)
-
-    def test_unknown_apps_keep_the_list_only_briefly(self):
-        fetch = mock.AsyncMock(return_value=[])
-        with mock.patch.object(trending, "fetch", fetch):
-            self.run_get("tv1", {"nfx"}, app_of, known=False)
-        self.assertEqual(trending._cache["tv1"]["max_age"], trending.RETRY_AGE)
+            both, _ = asyncio.run(trending.get(app_of))
+            one, _ = asyncio.run(trending.get(only_disney))
+        self.assertEqual(fetch.await_count, 1, "the country's list is asked for once")
+        self.assertEqual([t["title"] for t in both], ["FROM", "Andor"])
+        self.assertEqual([t["title"] for t in one], ["Andor"], "each TV gets only its own apps' titles")
 
     def test_failure_keeps_the_last_good_list(self):
         good = mock.AsyncMock(return_value=[title("FROM", ("netflix", "subscription"))])
         with mock.patch.object(trending, "fetch", good):
-            self.run_get("tv1", {"nfx"}, app_of)
-        trending._cache["tv1"]["ts"] = 0   # stale
+            asyncio.run(trending.get(app_of))
+        trending._cache["ts"] = 0   # stale
         bad = mock.AsyncMock(side_effect=RuntimeError("down"))
 
         async def stale_then_settle():
-            items, _ = await trending.get("tv1", ("nfx",), app_of)
-            await asyncio.sleep(0)   # let the background refresh run
-            await asyncio.sleep(0)
+            items, _ = await trending.get(app_of)
+            for _ in range(3):
+                await asyncio.sleep(0)   # let the background refresh run
             return items
         with mock.patch.object(trending, "fetch", bad):
             items = asyncio.run(stale_then_settle())
+        self.assertEqual(bad.await_count, 1)
         self.assertEqual(items[0]["title"], "FROM")   # answered from the kept list at once
-        self.assertEqual(trending._cache["tv1"]["items"][0]["title"], "FROM")
-        self.assertEqual(trending._cache["tv1"]["max_age"], trending.RETRY_AGE)
+        self.assertEqual(trending._cache["titles"][0]["title"], "FROM")
+        self.assertEqual(trending._cache["max_age"], trending.RETRY_AGE)
 
-    def test_failure_with_nothing_kept_is_empty(self):
+    def test_failure_with_nothing_kept_is_empty_then_retried_later(self):
         with mock.patch.object(trending, "fetch", mock.AsyncMock(side_effect=RuntimeError("down"))):
-            items, _ = self.run_get("tv1", {"nfx"}, app_of)
+            items, _ = asyncio.run(trending.get(app_of))
         self.assertEqual(items, [])
+        self.assertEqual(trending._cache["max_age"], trending.RETRY_AGE)
+        trending._cache["ts"] = 0
+        with mock.patch.object(trending, "fetch", mock.AsyncMock(return_value=[title("FROM", ("netflix", "subscription"))])):
+            items, _ = asyncio.run(trending.get(app_of))
+        self.assertEqual(items[0]["title"], "FROM")
 
 
 class QueryTests(unittest.TestCase):
-    def test_sorted_by_trending_and_filtered_by_service(self):
+    def test_sorted_by_trending_unfiltered(self):
+        # JustWatch times out when the filter names 15 or more services, so the list is never filtered there
         self.assertIn("sortBy: TRENDING", trending.QUERY)
+        self.assertNotIn("filter", trending.QUERY)
         seen = {}
 
         async def post(query, variables):
             seen.update(variables)
             return {"popularTitles": {"edges": []}}
         with mock.patch.object(trending.finder, "_post", post):
-            asyncio.run(trending.fetch({"nfx", "dnp"}))
-        self.assertEqual(seen["filter"], {"packages": ["dnp", "nfx"]})
+            asyncio.run(trending.fetch())
+        self.assertEqual(seen, {"first": trending.ASK_FIRST})
 
 
 if __name__ == "__main__":

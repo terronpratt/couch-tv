@@ -536,9 +536,11 @@ key is not set.
 Trending on your apps (`home.trending`, bridge/trending.py), for the end of the TV home's Keep watching
 row: up to 12 titles trending this week in the home's `country` on the apps this TV (`?tv=`) has, each
 with a free or subscription offer on one of them (rent and buy are left out). From JustWatch's public
-GraphQL, sorted by its trending order; asked at most every 6 hours per TV (10 minutes while the TV's
-app list is not read yet, or after a failed ask, which keeps the last good list). A kept list answers
-at once and a stale one is refreshed in the background. Play one with `POST /api/play`, its `title`
+GraphQL in its trending order: the bridge asks for the country's top 100, unfiltered (JustWatch times
+out when a filter names 15 or more services), at most every 6 hours for every TV, and picks each TV's
+tiles from it on every request. Before the TV's app list is first read, every app the bridge knows
+counts. A kept list answers at once and a stale one is refreshed in the background; a failed ask
+keeps the last good list and asks again after 10 minutes. Play one with `POST /api/play`, its `title`
 and `service`.
 ```json
 {"ok": true, "updated": "2030-01-01T09:00:00+00:00", "items": [

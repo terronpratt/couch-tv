@@ -2546,16 +2546,15 @@ async def h_custom_cards(request):
 async def h_trending(request):
     """What is trending in the home's country on the apps this TV has, for the home's Keep watching
     row. The TV home asks only while the row is switched on."""
-    pk = await installed_packages(wait=False)
-    known = pk is not None
+    # the apps this TV has; before its list is first read, every app the bridge knows
+    known = await installed_packages(wait=False) is not None
     have = {a["id"]: a for a in apps.APPS if a.get("jw") and (not known or is_installed(a))}
-    services = {jw for a in have.values() for jw in a["jw"]}
 
     def app_of(service):
         a = have.get(service)
         return {"id": a["id"], "name": a["name"], "package": pkg_of(a)} if a else None
 
-    items, updated = await trending.get(_current.get(), services, app_of, known=known, log=log)
+    items, updated = await trending.get(app_of, log=log)
     return ok(items=items, updated=updated)
 
 
