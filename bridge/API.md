@@ -532,6 +532,23 @@ key is not set.
 {"ok": true, "cards": [{"title": "Solar today", "value": "18.4 kWh", "app": "com.example.solar"}]}
 ```
 
+### `GET /api/trending`
+Trending on your apps (`home.trending`, bridge/trending.py), for the end of the TV home's Keep watching
+row: up to 12 titles trending this week in the home's `country` on the apps this TV (`?tv=`) has, each
+with a free or subscription offer on one of them (rent and buy are left out). From JustWatch's public
+GraphQL in its trending order: the bridge asks for the country's top 100, unfiltered (JustWatch times
+out when a filter names 15 or more services), at most every 6 hours for every TV, and picks each TV's
+tiles from it on every request. Before the TV's app list is first read, every app the bridge knows
+counts. A kept list answers at once and a stale one is refreshed in the background; a failed ask
+keeps the last good list and asks again after 10 minutes. Play one with `POST /api/play`, its `title`
+and `service`.
+```json
+{"ok": true, "updated": "2030-01-01T09:00:00+00:00", "items": [
+  {"id": "trend:ts123", "title": "The Body", "year": 2026, "type": "tv", "service": "netflix",
+   "poster": "https://images.justwatch.com/poster/.../s592", "backdrop": "https://images.justwatch.com/backdrop/.../s1440",
+   "app": {"id": "netflix", "name": "Netflix", "package": "com.netflix.ninja"}}]}
+```
+
 ### `GET /api/webdata?src=news&id=abc`
 The relay for the TV home's web widgets (`tv-home/web/widget-web.js`, `bridge/webdata.py`): a news feed
 or a share price sends no CORS header, so the home asks here. `src` is `news` (`id` one of `abc`,

@@ -38,7 +38,9 @@ const context = {
   $: (id) => els[id],
   t: (k, v) => (k === 'recently_on' ? 'Recently on ' + v.app : k),
   esc: (v) => String(v == null ? '' : v), slim: (u) => u, iconUrl: () => '',
-  renderPeople() {}, addCards() {}, kidsOn: () => false, npVisible: () => false, gridKey: (a) => 'app:' + a.package,
+  renderPeople() {}, addCards() {}, kidsOn: () => false,
+  // trending on your apps (off here): no tiles after the custom cards
+  TREND_SHOWN: [], trendList: () => [], extraCount: () => context.CARDS.length, npVisible: () => false, gridKey: (a) => 'app:' + a.package,
   whoIndex: () => 0, peopleCount: () => 1,
   scrollCalls: 0, scrollShelf() { context.scrollCalls++; },
   KEEP_MAX: 10, KW_ON: true, NIGHT: false, CARDS: [], SHELF_FOLLOW: true, lift: null, touched: true,
@@ -83,7 +85,7 @@ assert.strictEqual(title(), 'Recently on YouTube');
 assert(!hidden(), 'the row is on screen: the videos count, not only showsBy');
 assert.strictEqual(context.shelfEls.length, 2);
 assert(context.rowHasCards(), 'rowHasCards sees the videos');
-assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on\);/.test(source), 'renderNp (Night look) hides the row on the same answer');
+assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on && !extraCount\(\)\);/.test(source), 'renderNp (Night look) hides the row on the same answer (custom cards and trending keep it)');
 assert.strictEqual(context.subtitle(context.data.shows[0]), 'YouTube  ·  video_card', 'a video card says Video, no season or episode');
 // the same tile again: nothing to do
 assert.strictEqual(context.followSync(), false);
