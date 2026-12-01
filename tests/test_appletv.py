@@ -191,6 +191,73 @@ class Remote(Base):
         self.assertGreaterEqual(self.s.connections, 2)
 
 
+def closed_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class PortMoves(Base):
+    """An Apple TV may listen on another Companion port after a restart (49157, then 49153 on a real one).
+    The bridge asks the network (Bonjour) where it is now, instead of giving up on the old port."""
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.pair()
+        await self.tv._drop()
+        self.real = self.s.port
+        self.tv.port = closed_port()          # the port it had before the restart
+        self.looks = 0
+        self.heard = {"Lounge._companion-link._tcp.local.": (["127.0.0.1"], self.real),
+                      "Kitchen._companion-link._tcp.local.": (["192.0.2.9"], 49999)}
+        self._orig = A.companion_services
+
+        async def fake(seconds=3.0):
+            self.looks += 1
+            return dict(self.heard)
+        A.companion_services = fake
+
+    async def asyncTearDown(self):
+        A.companion_services = self._orig
+        await super().asyncTearDown()
+
+    async def test_finds_the_new_port_and_carries_on(self):
+        self.assertEqual(await self.tv._read_attention(), A.AWAKE)
+        self.assertEqual(self.tv.port, self.real)
+        self.assertEqual(self.looks, 1)
+
+    async def test_another_device_at_another_address_is_not_taken(self):
+        del self.heard["Lounge._companion-link._tcp.local."]
+        old = self.tv.port
+        with self.assertRaises(TVUnavailable):
+            await self.tv._read_attention()
+        self.assertEqual(self.tv.port, old)
+
+    async def test_looks_at_most_once_a_minute(self):
+        self.heard = {}
+        for _ in range(3):
+            with self.assertRaises(TVUnavailable):
+                await self.tv._read_attention()
+        self.assertEqual(self.looks, 1)
+
+    async def test_a_new_address_is_followed_by_the_name_seen_before(self):
+        await self.tv._read_attention()        # seen once at its address: the name is learnt
+        await self.tv._drop()
+        self.tv.ip, self.tv.port = "127.0.0.2", closed_port()   # it came back elsewhere (no answer there)
+        self.tv._looked_at = -A.LOOK_AGAIN_SECS
+        self.assertEqual(await self.tv._read_attention(), A.AWAKE)
+        self.assertEqual((self.tv.ip, self.tv.port), ("127.0.0.1", self.real))
+
+    async def test_a_failed_lookup_is_only_a_no_answer(self):
+        async def broken(seconds=3.0):
+            raise OSError("no multicast here")
+        A.companion_services = broken
+        with self.assertRaises(TVUnavailable):
+            await self.tv._read_attention()
+
+
 class Apps(Base):
     async def asyncSetUp(self):
         await super().asyncSetUp()

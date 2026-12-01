@@ -63,6 +63,11 @@ class PairingError(AppleTVError):
     """Pairing failed: usually a wrong PIN."""
 
 
+class NoAnswer(TVUnavailable):
+    """Nothing answered at the Apple TV's address and port: asleep on the network, unplugged, or moved
+    to another Companion port after a restart (the bridge then asks Bonjour where it is now)."""
+
+
 # ---------- OPACK ----------
 def opack_encode(v):
     """Python value -> OPACK bytes. None, bool, non negative int, float, str, bytes, list and dict."""
@@ -340,6 +345,38 @@ KEYS = {
 # Apple TV attention states from the Companion link
 ASLEEP, SCREENSAVER, AWAKE = 1, 2, 3
 
+# The Companion port is not fixed: after a restart an Apple TV may listen on another one (seen on a real
+# one: 49157, then 49153). It says where on the network (Bonjour), so the bridge asks again when the port
+# it has stops answering, at most this often (each look listens for a few seconds).
+COMPANION = "_companion-link._tcp.local."
+LOOK_AGAIN_SECS = 60
+
+
+async def companion_services(seconds=3.0):
+    """Every Companion service heard on the network: {name: ([addresses], port)}. Apple TVs, HomePods and
+    Macs all announce one; the caller picks its own by address."""
+    from zeroconf import ServiceStateChange
+    from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
+    names = set()
+
+    def heard(zeroconf, service_type, name, state_change):
+        if state_change is not ServiceStateChange.Removed:
+            names.add(name)
+
+    azc = AsyncZeroconf()
+    try:
+        browser = AsyncServiceBrowser(azc.zeroconf, [COMPANION], handlers=[heard])
+        await asyncio.sleep(seconds)
+        await browser.async_cancel()
+        found = {}
+        for name in sorted(names):
+            info = AsyncServiceInfo(COMPANION, name)
+            if await info.async_request(azc.zeroconf, 1500) and info.port:
+                found[name] = (info.parsed_addresses(), info.port)
+        return found
+    finally:
+        await azc.async_close()
+
 # Bundle ids of well known tvOS apps. Others are found by their display name in the Apple TV's own list.
 BUNDLE_IDS = {
     "netflix": "com.netflix.Netflix", "youtube": "com.google.ios.youtube", "disney-plus": "com.disney.disneyplus",
@@ -401,7 +438,7 @@ class Link:
         try:
             self.r, self.w = await asyncio.wait_for(asyncio.open_connection(self.host, self.port), self.timeout)
         except (OSError, asyncio.TimeoutError) as e:
-            raise TVUnavailable(
+            raise NoAnswer(
                 f"the Apple TV did not answer ({type(e).__name__})",
                 key="err_appletv_no_answer",
                 vars={"error": type(e).__name__},
@@ -602,6 +639,8 @@ class AppleTV:
         self.quiet_until = 0.0
         self.home_on_wake_until = 0.0
         self.hook_log = []
+        self._looked_at = -LOOK_AGAIN_SECS   # when the network was last asked for the Companion port
+        self._bonjour_name = None            # this Apple TV's Companion name, once seen at its address
 
     # ---------- shape shared with tv.TV ----------
     @property
@@ -724,18 +763,49 @@ class AppleTV:
 
     async def _ask(self, name, content=None, kind=2, wait=True):
         async with self._lock:
-            try:
-                return await (await self._session()).ask(name, content, kind, wait)
-            except (TVUnavailable, AppleTVError):
-                await self._drop()
-                raise
-            except OSError as e:
-                await self._drop()
-                raise TVUnavailable(
-                    f"the Apple TV did not answer ({type(e).__name__})",
-                    key="err_appletv_no_answer",
-                    vars={"error": type(e).__name__},
-                ) from None
+            for attempt in (1, 2):
+                try:
+                    return await (await self._session()).ask(name, content, kind, wait)
+                except (NoAnswer, OSError) as e:
+                    await self._drop()
+                    if attempt == 1 and await self._look_up_port():
+                        continue   # it moved: try once more where it is now
+                    if isinstance(e, NoAnswer):
+                        raise
+                    raise TVUnavailable(
+                        f"the Apple TV did not answer ({type(e).__name__})",
+                        key="err_appletv_no_answer",
+                        vars={"error": type(e).__name__},
+                    ) from None
+                except (TVUnavailable, AppleTVError):
+                    await self._drop()
+                    raise
+
+    async def _look_up_port(self):
+        """The Apple TV did not answer where it was: ask the network (Bonjour) where its Companion service
+        is now. True when the port (or, for the name seen before, the address) changed. At most every
+        LOOK_AGAIN_SECS, so an Apple TV that is unplugged costs a short listen a minute, not one per try."""
+        if time.monotonic() - self._looked_at < LOOK_AGAIN_SECS:
+            return False
+        self._looked_at = time.monotonic()
+        try:
+            found = await companion_services()
+        except Exception as e:
+            self.log.info("port lookup: %s %s", type(e).__name__, e)
+            return False
+        for name, (addresses, port) in found.items():
+            here = self.ip in addresses
+            if not here and name != self._bonjour_name:
+                continue
+            self._bonjour_name = name
+            ip = self.ip if here else next((a for a in addresses if ":" not in a), self.ip)
+            if (ip, port) == (self.ip, self.port):
+                return False
+            self.log.info("found on the network at %s port %s (was %s port %s)", ip, port, self.ip, self.port)
+            self.ip, self.port = ip, port
+            self._changed()
+            return True
+        return False
 
     async def _read_attention(self):
         c = await self._ask("FetchAttentionState")
