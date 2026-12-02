@@ -1,6 +1,6 @@
 // The loading screen: the time in the Night clock's font, with a light sweep and a shimmer line.
 // boot.html and index.html both load this first thing in <body>, so it stays put across the hand
-// over between them. On index.html it fades out once the page has loaded.
+// over between them. On index.html it fades out once the home has first drawn.
 (function () {
   "use strict";
   var css =
@@ -36,10 +36,14 @@
     box.style.opacity = "0";
     setTimeout(function () { box.parentNode && box.parentNode.removeChild(box); }, 500);
   }
-  window.addEventListener("load", function () {
+  // Fork: lift it once the scripts have run and the home has drawn, not at "load". "load" waits for every
+  // image (the scene photo, each logo, icons from the bridge), which kept a drawn home covered for seconds
+  // on the CX; the dock fades its logos in as they decode, so images arriving after this look intended.
+  document.addEventListener("DOMContentLoaded", function () {
     // two frames: let the home draw under the loader before it fades
     requestAnimationFrame(function () { requestAnimationFrame(hide); });
   });
-  // "load" waits for every image, and an icon from a bridge that is off can hang: never cover a working home
+  // only for a script that stalls. Not shorter: on a slow LG the scripts alone can take ~4 s, and lifting
+  // it before they finish shows a half-built page
   setTimeout(hide, 8000);
 })();
