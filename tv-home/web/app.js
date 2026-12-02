@@ -5911,8 +5911,8 @@
     else if (it.kind === "gear") face = toolFace("gear");
     else if (it.kind === "devmode") face = '<div class="face tool">' + ICONS.devmode + "</div>";
     else if (it.kind === "smart") face = '<div class="face tool">' + window.smartHome.icon + "</div>";
-    else if (DOCK_BANNERS && it.banner) face = '<div class="face banner"><img src="' + esc(it.banner) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
-    else if (iconUrl(it.package)) face = '<div class="face"><img src="' + esc(iconUrl(it.package)) + '" alt="" decoding="async" data-err="word" data-name="' + esc(it.name) + '"></div>';
+    else if (DOCK_BANNERS && it.banner) face = '<div class="face banner"><img src="' + esc(it.banner) + '" alt="" decoding="sync" data-err="word" data-name="' + esc(it.name) + '"></div>';
+    else if (iconUrl(it.package)) face = '<div class="face"><img src="' + esc(iconUrl(it.package)) + '" alt="" decoding="sync" data-err="word" data-name="' + esc(it.name) + '"></div>';
     else face = '<div class="face word">' + esc(it.name) + "</div>";
     var cls = "tile app dock-ic" + (it.kind === "input" ? " input-ic ic-" + esc(it.icon || "hdmi") : "") + (lift && it.package === lift.pkg ? " lifted" : "");
     // the name sits in a span: with the Mac-style dock it is a small bubble above the icon (app.css)
@@ -6026,6 +6026,60 @@
     }
     return els;
   }
+  // The dock comes in left to right. Its logos used to show each when the TV had decoded it in the
+  // background (decoding="async"), in any order, so the dock filled in at random (an LG CX loaded all
+  // seven within 3 ms, then showed them over a second). Now a tile whose logo has not loaded waits hidden
+  // (.arriving), and so does every new tile after it. Once all of them have their logo (or the first has
+  // waited ARRIVE_MAX ms), they fade in together, each ARRIVE_STEP ms after the one before. The browser
+  // keeps that spacing (animation-delay, app.css), so a busy page cannot stretch it: timers stepping
+  // tile by tile ran up to 2 s late on the CX while the home was still building, and waiting for
+  // img.decode() held its dock for 4 s. The dock's logos decode as they are drawn (decoding="sync"), so
+  // a tile comes in whole. Tiles already on screen, and More apps' tiles warmMoreApps made ready, show at
+  // once as before. The dock drawn again mid-way keeps the line it started.
+  var ARRIVE_STEP = 45, ARRIVE_MAX = 1500, ARRIVE_FADE = 180, arriveTimer = 0;
+  function tilePicture(el) { return el.querySelector(".face img"); }
+  function arriveInOrder(els) {
+    var waiting = false, now = Date.now();
+    els.forEach(function (el) {
+      if (el._shown) {
+        // drawn again while it fades in (placeTiles put its first classes back): let it finish
+        if (el._fadeAt > now) { el.style.animationDelay = (el._fadeAt - now) + "ms"; el.classList.add("arrived"); }
+        return;
+      }
+      var im = tilePicture(el);
+      if (!waiting && !el._arriveAt && (!im || (im.complete && im.naturalWidth > 0))) { el._shown = true; return; }
+      waiting = true;
+      el.classList.add("arriving");
+      if (el._arriveAt) return;
+      el._arriveAt = now;
+      if (!im || im.complete) { el._loaded = true; return; }
+      var done = function () { el._loaded = true; arrivePump(); };
+      im.addEventListener("load", done);
+      im.addEventListener("error", done);
+    });
+    if (waiting) arrivePump();
+  }
+  function arrivePump() {
+    clearTimeout(arriveTimer);
+    arriveTimer = 0;
+    var line = gridEls.filter(function (el) { return !el._shown && el._arriveAt; }), now = Date.now();
+    if (!line.length) return;
+    var waited = now - line[0]._arriveAt;
+    if (waited < ARRIVE_MAX && line.some(function (el) { return !el._loaded; })) {   // a load pumps again
+      arriveTimer = setTimeout(arrivePump, ARRIVE_MAX - waited);
+      return;
+    }
+    line.forEach(function (el, k) {
+      el._shown = true;
+      el._fadeAt = now + k * ARRIVE_STEP;
+      el.style.animationDelay = k * ARRIVE_STEP + "ms";
+      el.classList.remove("arriving");
+      el.classList.add("arrived");
+    });
+    setTimeout(function () {
+      line.forEach(function (el) { el.classList.remove("arrived"); el.style.animationDelay = ""; });
+    }, line.length * ARRIVE_STEP + ARRIVE_FADE + 200);
+  }
   // A little after the dock is drawn, make the tiles More apps will show and decode their icons, out
   // of the page, so even the first Down into More apps finds them ready.
   var warmTimer = 0;
@@ -6076,6 +6130,7 @@
       }
     }
     gridEls = placeTiles($("grid"), gridItems.map(appHTML));
+    arriveInOrder(gridEls);
     if (OLD_ENGINE) {
       if (NIGHT) $("grid").style.width = (GRID_COLS * dockTileRem() + (GRID_COLS - 1) * 1.625 + (LOOP ? 0 : 3.5)) + "rem";
       var lastRow = Math.floor((gridEls.length - 1) / GRID_COLS) * GRID_COLS;

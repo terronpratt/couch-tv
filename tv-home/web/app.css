@@ -1696,6 +1696,13 @@ html.np-sync-colors.theme-night .shelf-head h2 {
    shadow, the photo holds still instead of drifting behind the glass, and the focused tile does not
    sway. The layout, the colours and the focus rings stay as they are. Pictures are asked for at a
    smaller size by app.js. */
+/* The dock comes in left to right (arriveInOrder in app.js): new tiles wait hidden until their logos
+   have loaded, then fade in together, each a little later than the one before (app.js sets each tile's
+   animation-delay; "backwards" keeps it hidden until its turn). Opacity only, so the TV's compositor
+   runs it while the page is still busy; kept in the Lighter home too: ten small tiles, once. */
+#grid > .tile.arriving { opacity: 0; }
+#grid > .tile.arrived { animation: tile-arrive 180ms ease-out backwards; }
+@keyframes tile-arrive { from { opacity: 0; } to { opacity: 1; } }
 html.lighter *, html.lighter *::before, html.lighter *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html.lighter .bg img.on { animation: none; transform: scale(1.04); }
 html.lighter .tile .face, html.lighter .app .face { box-shadow: none; transition: none; }   /* every tile and app face: their soft shadow was most of the drawing cost (atishay-kasliwal, #62) */
