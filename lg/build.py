@@ -433,7 +433,7 @@ def main():
     stage = os.path.join(OUT, "app")
     if os.path.isdir(stage):
         shutil.rmtree(stage)
-    skip = ["mock.js", ".*"]
+    skip = ["mock.js", ".*", "*.bak*"]   # *.bak*: hand-made backups of deployed files stay off the TV
     if (config.HOME or {}).get("hi_res") is False:
         skip.append("*@2x.*")    # home.hi_res false: the 4K copies are never shown, so leave them out
     shutil.copytree(WEB, stage, ignore=web_ignore(*skip))
