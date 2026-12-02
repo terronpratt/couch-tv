@@ -50,10 +50,12 @@ assert.strictEqual(out[0].poster, 'https://images.justwatch.com/p/s592');
 assert.strictEqual(cleanTrend(Array.from({ length: 30 }, (_, i) => ({ title: 'T' + i, service: 's', app: { name: 'A' } }))).length, 12);
 assert.deepStrictEqual(cleanTrend('rubbish'), []);
 
-// all 16 languages have the strings
+// every language has the strings (17 with Korean, from upstream 0.13.20)
+const langs = (i18n.match(/^\s*S(\.[A-Za-z]+|\["[A-Za-z-]+"\]) = \{/gm) || []).length;
+assert(langs >= 17, 'the TV home has its languages: ' + langs);
 ['trending', 'trending_show', 'trending_sub', 'trending_tag'].forEach((k) => {
   const count = (i18n.match(new RegExp('\\b' + k + ':', 'g')) || []).length;
-  assert.strictEqual(count, 16, `${k} must exist in all 16 languages (found ${count})`);
+  assert.strictEqual(count, langs, `${k} must exist in all ${langs} languages (found ${count})`);
 });
 // A new trending list swaps only the trending tiles at the end of the row (the whole row took ~140 ms on
 // an LG CX), and falls back to redrawing the whole row when the heading or the empty row hangs on it.
