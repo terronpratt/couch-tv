@@ -4340,9 +4340,20 @@
       setTimeout(function () { html.classList.remove("entered"); }, 3000);
     }
     html.classList.remove("entering");
+    keepFirstPictures();
     var waiting = enterWaiting;
     enterWaiting = [];
     waiting.forEach(function (go) { go(staged ? ENTER_DOCK : 0); });
+  }
+  // The background pictures the home came in with, for early-pictures.js to start loading at the very
+  // top of the page next time: the scene's photo, its cut-out, the glass clock's fill (or Classic's photo).
+  function keepFirstPictures() {
+    var srcs = [];
+    Array.prototype.forEach.call(document.querySelectorAll("#scenes .scene.on img, #scenes .scene.on .gclock .fill, #bg img.on"), function (el) {
+      var src = el.tagName === "IMG" ? el.getAttribute("src") : ((el.style.backgroundImage || "").match(/url\(["']?([^"')]+)/) || [])[1];
+      if (src && /^backgrounds\//.test(src) && srcs.indexOf(src) < 0) srcs.push(src);
+    });
+    try { localStorage.setItem("tvhome.firstpics", JSON.stringify(srcs.slice(0, 4))); } catch (e) {}
   }
   // A little after the dock is drawn, make the tiles More apps will show and decode their icons, out
   // of the page, so even the first Down into More apps finds them ready.

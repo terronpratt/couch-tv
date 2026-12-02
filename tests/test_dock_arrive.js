@@ -167,7 +167,7 @@ frame(0); frame(17); frame(17); frame(17);
 assert(first.every((e) => e.hidden()), 'smooth and ready, but the home has not come in yet: the dock waits');
 const shelf = [tile(null), tile(null)];
 const html = new Set(['entering']);
-ctx.document = { documentElement: { classList: { add: (c) => html.add(c), remove: (c) => html.delete(c), contains: (c) => html.has(c) } } };
+ctx.document = { querySelectorAll: () => [], documentElement: { classList: { add: (c) => html.add(c), remove: (c) => html.delete(c), contains: (c) => html.has(c) } } };
 ctx.$ = () => ({ children: shelf });
 ctx.enter(true);
 assert(!html.has('entering') && html.has('entered'), 'the entrance lets the home in');
