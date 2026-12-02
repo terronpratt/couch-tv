@@ -5364,6 +5364,7 @@
     shelfEls = shelfEls.filter(function (el) { return !el.classList.contains("trend"); });
     TREND_SHOWN = next;
     addTrend(track);
+    if (ENTERED) arriveRow(track.querySelectorAll(".trend"), 0, ARRIVE_STEP);   // before that, the entrance brings them
     return true;
   }
   // only what the bridge sends that a tile can use: a title, http(s) pictures, an app it knows
@@ -6036,11 +6037,11 @@
   // background (decoding="async"), in any order, so the dock filled in at random (an LG CX loaded all
   // seven within 3 ms, then showed them over a second). Now a tile whose logo has not loaded waits hidden
   // (.arriving), and so does every new tile after it. Once all of them have their logo (or the first has
-  // waited ARRIVE_MAX ms), they fade in together, each ARRIVE_STEP ms after the one before. The browser
-  // keeps that spacing (animation-delay, app.css), so a busy page cannot stretch it: timers stepping
-  // tile by tile ran up to 2 s late on the CX while the home was still building, and waiting for
-  // img.decode() held its dock for 4 s. The dock's logos decode as they are drawn (decoding="sync"), so
-  // a tile comes in whole. Tiles already on screen, and More apps' tiles warmMoreApps made ready, show at
+  // waited ARRIVE_MAX ms) and the TV draws smoothly (whenSmooth), they fade in together, each
+  // ARRIVE_STEP ms after the one before. The browser keeps that spacing (animation-delay, app.css), so a
+  // busy page cannot stretch it: timers stepping tile by tile ran up to 2 s late on the CX while the home
+  // was still building, and waiting for img.decode() held its dock for 4 s. The dock's logos decode as
+  // they are drawn (decoding="sync"), so a tile comes in whole. Tiles already on screen, and More apps' tiles warmMoreApps made ready, show at
   // once as before. The dock drawn again mid-way keeps the line it started.
   var ARRIVE_STEP = 45, ARRIVE_MAX = 1500, ARRIVE_FADE = 180, arriveTimer = 0;
   function tilePicture(el) { return el.querySelector(".face img"); }
@@ -6048,8 +6049,9 @@
     var waiting = false, now = Date.now();
     els.forEach(function (el) {
       if (el._shown) {
-        // drawn again while it fades in (placeTiles put its first classes back): let it finish
-        if (el._fadeAt > now) { el.style.animationDelay = (el._fadeAt - now) + "ms"; el.classList.add("arrived"); }
+        // drawn again (placeTiles put its first classes back): still waiting for smooth frames, or fading in
+        if (el._fadeWait) el.classList.add("arriving");
+        else if (el._fadeAt > now) { el.style.animationDelay = (el._fadeAt - now) + "ms"; el.classList.add("arrived"); }
         return;
       }
       var im = tilePicture(el);
@@ -6075,16 +6077,95 @@
       arriveTimer = setTimeout(arrivePump, ARRIVE_MAX - waited);
       return;
     }
-    line.forEach(function (el, k) {
-      el._shown = true;
-      el._fadeAt = now + k * ARRIVE_STEP;
-      el.style.animationDelay = k * ARRIVE_STEP + "ms";
+    line.forEach(function (el) { el._shown = true; el._fadeWait = true; });   // the fade has them now
+    whenSmooth(function () { afterEntrance(function (base) { fadeLine(line, base); }); });
+  }
+  // Calls go once the TV draws smoothly: three frames in a row each under 40 ms apart, or after
+  // ARRIVE_MAX ms whatever happens. The CX hardly draws in the first second or so while it decodes the
+  // scene's pictures, and a fade run then was never seen: the whole dock came on at once.
+  function whenSmooth(go) {
+    if (!window.requestAnimationFrame) { go(); return; }
+    var start = Date.now(), last = 0, good = 0;
+    requestAnimationFrame(function frame() {
+      var t = Date.now();
+      good = last && t - last < 40 ? good + 1 : 0;
+      last = t;
+      if (good >= 3 || t - start >= ARRIVE_MAX) go();
+      else requestAnimationFrame(frame);
+    });
+  }
+  function fadeLine(line, base) {
+    var now = Date.now();
+    line.forEach(function (el, k) { el._fadeWait = false; el._fadeAt = now + (base || 0) + k * ARRIVE_STEP; });
+    arriveRow(line, base || 0, ARRIVE_STEP);
+  }
+  // These tiles fade in one after another from the left: the first after `base` ms, then each `step` ms
+  // later (animation-delay, so the browser keeps the spacing). Used by the dock, the Keep watching row
+  // as the home comes in (entrance), and trending tiles that arrive later.
+  function arriveRow(els, base, step) {
+    els = Array.prototype.slice.call(els);
+    els.forEach(function (el, k) {
+      el.style.animationDelay = (base + k * step) + "ms";
       el.classList.remove("arriving");
       el.classList.add("arrived");
     });
     setTimeout(function () {
-      line.forEach(function (el) { el.classList.remove("arrived"); el.style.animationDelay = ""; });
-    }, line.length * ARRIVE_STEP + ARRIVE_FADE + 200);
+      els.forEach(function (el) { el.classList.remove("arrived"); el.style.animationDelay = ""; });
+    }, base + els.length * step + ARRIVE_FADE + 400);
+  }
+  // The home comes in in one order instead of piece by piece. index.html starts with <html class="entering">,
+  // which keeps the background, the header, Keep watching and the dock hidden (app.css). Once the
+  // background's pictures have loaded (2.5 s at most) and the TV draws smoothly (whenSmooth), "entered"
+  // lets them in, staggered by app.css: the background and the scene's clock, then the header, then
+  // the Keep watching cards from the left, then the dock from the left (ENTER_DOCK, arrivePump). Filmed
+  // on an LG CX before this: header and cards on black at 1.05 s, the photo at 1.66 s top half first,
+  // the dock at 2.3 s, trending at 2.96 s. app.css lets everything in by itself after 5 s if this never runs.
+  var ENTERED = false, ENTER_AT = 0, ENTER_SHELF = 450, ENTER_CARD = 60, ENTER_DOCK = 700, enterWaiting = [];
+  function afterEntrance(go) {   // go(ms to wait so the dock comes in after the rest)
+    if (ENTERED) go(Math.max(0, ENTER_AT + ENTER_DOCK - Date.now()));
+    else enterWaiting.push(go);
+  }
+  function entrance() {
+    var html = document.documentElement;
+    if (!html.classList.contains("entering") || PREVIEW) { enter(false); return; }
+    var pics = Array.prototype.filter.call(document.querySelectorAll("#scenes .scene.ready img, #bg img"), function (im) {
+      return im.getAttribute("src") && !im.complete;
+    });
+    var left = pics.length, went = false;
+    var go = function () { if (!went) { went = true; whenSmooth(function () { enter(true); }); } };
+    pics.forEach(function (im) {
+      var one = function () { if (--left <= 0) go(); };
+      im.addEventListener("load", one);
+      im.addEventListener("error", one);
+    });
+    if (!left) go();
+    setTimeout(go, 2500);   // a picture that never loads holds the home 2.5 s at most
+  }
+  function enter(staged) {
+    if (ENTERED) return;
+    ENTERED = true;
+    ENTER_AT = staged ? Date.now() : 0;
+    var html = document.documentElement;
+    if (staged) {
+      arriveRow($("shelf").children, ENTER_SHELF, ENTER_CARD);
+      html.classList.add("entered");
+      setTimeout(function () { html.classList.remove("entered"); }, 3000);
+    }
+    html.classList.remove("entering");
+    keepFirstPictures();
+    var waiting = enterWaiting;
+    enterWaiting = [];
+    waiting.forEach(function (go) { go(staged ? ENTER_DOCK : 0); });
+  }
+  // The background pictures the home came in with, for early-pictures.js to start loading at the very
+  // top of the page next time: the scene's photo, its cut-out, the glass clock's fill (or Classic's photo).
+  function keepFirstPictures() {
+    var srcs = [];
+    Array.prototype.forEach.call(document.querySelectorAll("#scenes .scene.on img, #scenes .scene.on .gclock .fill, #bg img.on"), function (el) {
+      var src = el.tagName === "IMG" ? el.getAttribute("src") : ((el.style.backgroundImage || "").match(/url\(["']?([^"')]+)/) || [])[1];
+      if (src && /^backgrounds\//.test(src) && srcs.indexOf(src) < 0) srcs.push(src);
+    });
+    try { localStorage.setItem("tvhome.firstpics", JSON.stringify(srcs.slice(0, 4))); } catch (e) {}
   }
   // A little after the dock is drawn, make the tiles More apps will show and decode their icons, out
   // of the page, so even the first Down into More apps finds them ready.
@@ -12396,6 +12477,7 @@
     if (LOOP) document.querySelector(".top-left").appendChild($("np"));   // Loop: one line at the top left, under the people
     else if (NIGHT) $("np-slot").appendChild($("np"));   // Now playing: the first card of the row
     renderQuick();
+    entrance();   // the home comes in in one order once its background is ready
     if (!OFFLINE) refreshQuick();
     refreshMusic();
     setInterval(function () { if (!covered()) refreshMusic(); }, 5000);

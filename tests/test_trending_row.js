@@ -87,6 +87,8 @@ assert(langs >= 17, 'the TV home has its languages: ' + langs);
     data: { shows: [{ title: 'Bluey' }] }, CARDS: [], TREND: [], TREND_SHOWN: [], shelfEls: [], shelfShown: 'k', key: 'k',
     shelfKey: () => ctx.key, trendList: () => ctx.TREND.slice(), zone: 'grid', s: 0, whole: 0,
     renderShelf: () => { ctx.whole++; }, renderNp: () => {}, paintFocus: () => {}, JSON, Math, Array,
+    ENTERED: true, ARRIVE_STEP: 45, arrived: [],
+    arriveRow: (els, base, step) => { ctx.arrived.push([Array.prototype.map.call(els, (e) => e.className), base, step]); },
   };
   vm.createContext(ctx);
   vm.runInContext(appJs.slice(from, to) + appJs.slice(setFrom, setTo), ctx);
@@ -98,6 +100,8 @@ assert(langs >= 17, 'the TV home has its languages: ' + langs);
   assert.deepStrictEqual(titles(), ['tile show', 'tile show t-A trend', 'tile show t-B trend']);
   assert.strictEqual(ctx.shelfEls.length, 3, 'the trending tiles join the row the remote moves along');
   assert.strictEqual(ctx.shelfEls[0], show, 'the Keep watching card is the same element, not drawn again');
+  assert.deepStrictEqual(ctx.arrived, [[['tile show t-A trend', 'tile show t-B trend'], 0, 45]],
+    'trending tiles that come in after the home fade in from the left, the Keep watching card stays');
 
   ctx.setTrend([{ title: 'C' }]);
   assert.deepStrictEqual(titles(), ['tile show', 'tile show t-C trend'], 'the old trending tiles go, the new one is added');

@@ -1701,7 +1701,22 @@ html.np-sync-colors.theme-night .shelf-head h2 {
    animation-delay; "backwards" keeps it hidden until its turn). Opacity only, so the TV's compositor
    runs it while the page is still busy; kept in the Lighter home too: ten small tiles, once. */
 #grid > .tile.arriving { opacity: 0; }
-#grid > .tile.arrived { animation: tile-arrive 180ms ease-out backwards; }
+#grid > .tile.arrived, #shelf > .arrived { animation: tile-arrive 180ms ease-out backwards; }
+
+/* The home comes in in one order (entrance() in app.js): index.html starts <html class="entering">, which
+   hides the background, the header, Keep watching and the dock; "entered" lets them in one after another.
+   The background waits at 0.01, not 0, so the TV draws its photo while it waits (a layer at 0 is not
+   drawn, and the photo then came in a half at a time). If app.js never gets there, everything comes in
+   by itself after 5 s (entrance-safe). */
+html.entering #bg, html.entering #bgvid, html.entering #scenes { opacity: 0.01; }
+html.entering header.top, html.entering #shelf-section, html.entering #apps-section { opacity: 0; }
+html.entering #bg, html.entering #bgvid, html.entering #scenes,
+html.entering header.top, html.entering #shelf-section, html.entering #apps-section { animation: entrance-safe 1ms 5s forwards; }
+@keyframes entrance-safe { to { opacity: 1; } }
+html.entered #bg, html.entered #bgvid, html.entered #scenes { transition: opacity 700ms ease-out; }
+html.entered header.top { transition: opacity 450ms ease-out 250ms; }
+html.entered #shelf-section { transition: opacity 400ms ease-out 400ms; }
+html.entered #apps-section { transition: opacity 400ms ease-out 600ms; }
 @keyframes tile-arrive { from { opacity: 0; } to { opacity: 1; } }
 html.lighter *, html.lighter *::before, html.lighter *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html.lighter .bg img.on { animation: none; transform: scale(1.04); }
