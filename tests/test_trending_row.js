@@ -55,4 +55,57 @@ assert.deepStrictEqual(cleanTrend('rubbish'), []);
   const count = (i18n.match(new RegExp('\\b' + k + ':', 'g')) || []).length;
   assert.strictEqual(count, 16, `${k} must exist in all 16 languages (found ${count})`);
 });
+// A new trending list swaps only the trending tiles at the end of the row (the whole row took ~140 ms on
+// an LG CX), and falls back to redrawing the whole row when the heading or the empty row hangs on it.
+{
+  const vm = require('vm');
+  const from = appJs.indexOf('  function addTrend(track) {');
+  const to = appJs.indexOf('  // only what the bridge sends that a tile can use');
+  const setFrom = appJs.indexOf('  function setTrend(list) {');
+  const setTo = appJs.indexOf('  function refreshTrend() {');
+  assert(from > 0 && to > from && setFrom > 0 && setTo > setFrom, 'addTrend, swapTrend and setTrend are where the test looks');
+  // just enough page: elements with classes and children; innerHTML reads <div class="..."></div> runs
+  class El {
+    constructor(cls) { this.nodeType = 1; this.className = cls || ''; this.children = []; this.parentNode = null; }
+    get classList() { const el = this; return { contains: (c) => el.className.split(/\s+/).indexOf(c) >= 0 }; }
+    get firstChild() { return this.children[0] || null; }
+    set innerHTML(html) { this.children = []; html.replace(/<div class="([^"]*)"[^>]*><\/div>/g, (m, c) => { this.appendChild(new El(c)); }); }
+    appendChild(n) {
+      if (n.frag) { n.children.slice().forEach((k) => this.appendChild(k)); n.children = []; return n; }
+      if (n.parentNode) n.parentNode.removeChild(n);
+      n.parentNode = this; this.children.push(n); return n;
+    }
+    removeChild(n) { this.children.splice(this.children.indexOf(n), 1); n.parentNode = null; return n; }
+    querySelectorAll(sel) { return this.children.filter((k) => k.classList.contains(sel.slice(1))); }
+  }
+  const track = new El();
+  const ctx = {
+    document: { createElement: () => new El(), createDocumentFragment: () => { const f = new El(); f.frag = true; return f; } },
+    $: () => track, trendTile: (it) => '<div class="tile show t-' + it.title + '"></div>',
+    data: { shows: [{ title: 'Bluey' }] }, CARDS: [], TREND: [], TREND_SHOWN: [], shelfEls: [], shelfShown: 'k', key: 'k',
+    shelfKey: () => ctx.key, trendList: () => ctx.TREND.slice(), zone: 'grid', s: 0, whole: 0,
+    renderShelf: () => { ctx.whole++; }, renderNp: () => {}, paintFocus: () => {}, JSON, Math, Array,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(appJs.slice(from, to) + appJs.slice(setFrom, setTo), ctx);
+  const show = new El('tile show'); track.appendChild(show); ctx.shelfEls = [show];
+  const titles = () => track.children.map((k) => k.className);
+
+  ctx.setTrend([{ title: 'A' }, { title: 'B' }]);
+  assert.strictEqual(ctx.whole, 0, 'a new trending list does not redraw the whole row');
+  assert.deepStrictEqual(titles(), ['tile show', 'tile show t-A trend', 'tile show t-B trend']);
+  assert.strictEqual(ctx.shelfEls.length, 3, 'the trending tiles join the row the remote moves along');
+  assert.strictEqual(ctx.shelfEls[0], show, 'the Keep watching card is the same element, not drawn again');
+
+  ctx.setTrend([{ title: 'C' }]);
+  assert.deepStrictEqual(titles(), ['tile show', 'tile show t-C trend'], 'the old trending tiles go, the new one is added');
+  assert.deepStrictEqual(ctx.shelfEls.map((k) => k.className), ['tile show', 'tile show t-C trend']);
+
+  ctx.data.shows = [];   // the row has only trending: its heading and the empty row hang on it, so the whole row
+  ctx.setTrend([]);
+  assert.strictEqual(ctx.whole, 1, 'trending going away from a row of only trending redraws the whole row');
+  ctx.data.shows = [{ title: 'Bluey' }]; ctx.key = 'changed';   // the row on screen is out of date
+  ctx.setTrend([{ title: 'D' }]);
+  assert.strictEqual(ctx.whole, 2, 'a row that is out of date is drawn again whole');
+}
 console.log('Trending on your apps tests passed.');

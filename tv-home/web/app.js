@@ -3567,14 +3567,30 @@
     return showTile({ title: it.title, poster: it.poster, backdrop: it.backdrop, app: it.app, episode_title: t("trending_tag") });
   }
   function addTrend(track) {
-    TREND_SHOWN.forEach(function (it) {
-      var box = document.createElement("div");
-      box.innerHTML = trendTile(it);
+    if (!TREND_SHOWN.length) return;
+    var box = document.createElement("div"), add = document.createDocumentFragment();
+    box.innerHTML = TREND_SHOWN.map(trendTile).join("");   // one parse for all of them, not one each
+    while (box.firstChild) {
       var el = box.firstChild;
-      el.className += " trend";
-      track.appendChild(el);
-      shelfEls.push(el);
-    });
+      if (el.nodeType === 1) { el.className += " trend"; shelfEls.push(el); }
+      add.appendChild(el);
+    }
+    track.appendChild(add);
+  }
+  // Only the trending list changed: swap the trending tiles at the end of the row and leave the rest of
+  // it as it is. Only while nothing else hangs on whether there are any (the heading, the empty row,
+  // "nothing yet"), and the row on screen is the one renderShelf would draw now; otherwise false, and the
+  // caller redraws the whole row. On an LG CX the whole row took ~140 ms, 4 s after the home opened.
+  function swapTrend() {
+    if (shelfShown !== shelfKey()) return false;
+    var next = trendList();
+    if (!(data.shows.length || CARDS.length || (TREND_SHOWN.length && next.length))) return false;
+    var track = $("shelf");
+    Array.prototype.forEach.call(track.querySelectorAll(".trend"), function (el) { track.removeChild(el); });
+    shelfEls = shelfEls.filter(function (el) { return !el.classList.contains("trend"); });
+    TREND_SHOWN = next;
+    addTrend(track);
+    return true;
   }
   // only what the bridge sends that a tile can use: a title, http(s) pictures, an app it knows
   function cleanTrend(list) {
@@ -3593,8 +3609,7 @@
     if (JSON.stringify(list) === before) return;
     // redraw now only where it cannot pull anything from under the remote, as setCards does
     if (zone === "shelf" || zone === "grid" || zone === "people" || zone === "quick" || zone === "np") {
-      renderShelf();
-      renderNp();
+      if (!swapTrend()) { renderShelf(); renderNp(); }
       s = Math.max(0, Math.min(s, shelfEls.length - 1));
       paintFocus();
     }
