@@ -15,6 +15,9 @@ const to = appJs.indexOf('  // A little after the dock is drawn');
 assert(from > 0 && to > from, 'the arrive code is where the test looks');
 assert(/gridEls = placeTiles\(\$\("grid"\), gridItems\.map\(appHTML\)\);\n\s*arriveInOrder\(gridEls\);/.test(appJs), 'renderGrid runs it on every dock it draws');
 assert(/#grid > \.tile\.arriving \{ opacity: 0; \}/.test(css), 'a waiting tile is hidden');
+assert(/#grid > \.tile\.arrived \{ animation: tile-arrive \d+ms ease-out backwards; \}/.test(css), 'the fade keeps a tile hidden until its turn');
+const dockHTML = appJs.slice(appJs.indexOf('  function dockHTML'), appJs.indexOf('  function slideDock'));
+assert(dockHTML.indexOf('decoding="async"') < 0 && dockHTML.indexOf('decoding="sync"') > 0, 'the dock\'s logos decode as they are drawn, so a tile comes in whole');
 
 // a clock and timers the test moves by hand
 let now = 1000;
@@ -31,19 +34,24 @@ function tick(ms) {
   }
   now = until;
 }
-// pictures whose decode the test finishes
+// pictures the test finishes loading
 function picture(complete) {
-  const im = { complete, naturalWidth: complete ? 256 : 0 };
-  im.decode = () => new Promise((ok, no) => { im.ok = ok; im.no = no; });
+  const im = { complete, naturalWidth: complete ? 256 : 0, on: {} };
+  im.addEventListener = (k, fn) => { im.on[k] = fn; };
+  im.decode = () => { throw new Error('the line must not wait for decode(): it held the CX dock for 4 s'); };
+  im.ok = () => { im.complete = true; im.naturalWidth = 256; if (im.on.load) im.on.load(); };
+  im.no = () => { im.complete = true; if (im.on.error) im.on.error(); };
   return im;
 }
 function tile(im) {
   const cls = new Set();
   return {
-    pic: im,
+    pic: im, style: {},
     querySelector: () => im || null,
     classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) },
+    reset() { cls.clear(); },   // placeTiles puts a kept tile's first classes back
     hidden: () => cls.has('arriving'),
+    fading: () => cls.has('arrived'),
   };
 }
 const ctx = {
@@ -54,67 +62,68 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(appJs.slice(from, to), ctx);
-const flush = () => new Promise((r) => setImmediate(r));
+const draw = (els) => { ctx.gridEls = els; els.forEach((e) => e.reset()); ctx.arriveInOrder(els); };
+const delays = (els) => els.map((e) => e.style.animationDelay);
 
-(async () => {
-  // ten tiles as on the LG: seven logos, one app with no logo (a word), an input picture, Settings and More apps
-  const els = [picture(false), picture(false), picture(false), null, picture(false), picture(false), picture(false), picture(false), null, null].map(tile);
-  ctx.gridEls = els;
-  ctx.arriveInOrder(els);
-  assert(els.every((e) => e.hidden()), 'on the first draw every tile waits, Settings and More apps too');
+// ten tiles as on the LG: seven logos, one app with no logo (a word), an input picture, Settings and More apps
+const els = [picture(false), picture(false), picture(false), null, picture(false), picture(false), picture(false), picture(false), null, null].map(tile);
+draw(els);
+assert(els.every((e) => e.hidden()), 'on the first draw every tile waits, Settings and More apps too');
 
-  // the pictures finish out of order: the third, then the second
-  els[2].pic.ok(); await flush(); tick(0);
-  assert(els.every((e) => e.hidden()), 'the third logo is ready, but the first is not: nothing shows yet');
-  els[1].pic.ok(); await flush(); tick(0);
-  assert(els[0].hidden() && els[1].hidden(), 'the second waits for the first');
+// the logos load out of order; nothing shows until all of them are in
+els[2].pic.ok(); els[0].pic.ok(); els[1].pic.ok();
+tick(0);
+assert(els.every((e) => e.hidden()), 'some logos are still loading: the whole dock waits');
+for (let i = 4; i < 8; i++) els[i].pic.ok();
+assert(els.every((e) => !e.hidden() && e.fading()), 'all in: every tile starts its fade at once');
+assert.deepStrictEqual(delays(els), ['0ms', '45ms', '90ms', '135ms', '180ms', '225ms', '270ms', '315ms', '360ms', '405ms'],
+  'each tile 45 ms after the one before, left to right, run by the browser');
 
-  els[0].pic.ok(); await flush(); tick(0);
-  assert(!els[0].hidden(), 'the first shows as soon as its logo is ready');
-  assert(els[1].hidden(), 'the next one waits its turn');
-  tick(45);
-  assert(!els[1].hidden() && els[2].hidden(), 'one step later the second');
-  tick(45);
-  assert(!els[2].hidden(), 'then the third');
-  tick(45);
-  assert(!els[3].hidden(), 'a tile with no logo goes in its place in the line');
-  assert(els[4].hidden(), 'the fifth logo is not ready, so the rest wait');
-  for (let i = 4; i < 8; i++) els[i].pic.ok();
-  await flush();
-  tick(45 * 6);
-  assert(els.every((e) => !e.hidden()), 'all in, left to right');
+// the dock drawn again mid-fade (the bridge's app list comes in): tiles still to come keep their turn
+tick(100);
+draw(els);
+assert(els.slice(0, 3).every((e) => !e.fading()), 'tiles already faded in stay as they are');
+assert(els.slice(3).every((e) => e.fading()), 'tiles whose turn has not come keep waiting for it');
+assert.deepStrictEqual(delays(els).slice(3), ['35ms', '80ms', '125ms', '170ms', '215ms', '260ms', '305ms']);
+tick(2000);
+assert(els.every((e) => !e.hidden() && !e.fading() && e.style.animationDelay === ''), 'and the classes are tidied away after');
 
-  // drawn again (More apps, a new app): the tiles already shown stay, a new one comes in by itself
-  const fresh = tile(picture(false));
-  const again = els.slice(0, 9).concat([fresh, els[9]]);
-  ctx.gridEls = again;
-  ctx.arriveInOrder(again);
-  assert(again.slice(0, 9).every((e) => !e.hidden()), 'tiles already on screen do not hide again');
-  assert(fresh.hidden() && els[9].hidden() === false, 'only the new tile waits');
-  fresh.pic.ok(); await flush(); tick(45);
-  assert(!fresh.hidden(), 'and shows when its logo is ready');
+// drawn again later (a new app): the tiles already shown stay, the new one comes in by itself
+const fresh = tile(picture(false));
+const again = els.slice(0, 9).concat([fresh, els[9]]);
+draw(again);
+assert(again.slice(0, 9).every((e) => !e.hidden()), 'tiles already on screen do not hide again');
+assert(fresh.hidden() && !els[9].hidden(), 'only the new tile waits');
+fresh.pic.ok();
+assert(!fresh.hidden() && fresh.style.animationDelay === '0ms', 'and fades in when its logo is in');
 
-  // More apps' tiles warmMoreApps prepared: their pictures are already there, so they show at once
-  const warm = [picture(true), picture(true), null].map(tile);
-  ctx.gridEls = warm;
-  ctx.arriveInOrder(warm);
-  assert(warm.every((e) => !e.hidden()), 'prepared tiles show at once, with no line');
+// More apps' tiles warmMoreApps prepared: their logos are already there, so they show at once
+const warm = [picture(true), picture(true), null].map(tile);
+draw(warm);
+assert(warm.every((e) => !e.hidden() && !e.fading()), 'prepared tiles show at once, with no line');
 
-  // a logo that never finishes holds the line for at most ARRIVE_MAX, then everything comes in
-  const stuck = [picture(false), picture(false), null].map(tile);
-  ctx.gridEls = stuck;
-  ctx.arriveInOrder(stuck);
-  stuck[1].pic.ok(); await flush(); tick(0);
-  assert(stuck.every((e) => e.hidden()), 'waiting for the first logo');
-  tick(1500 + 45 * 3);
-  assert(stuck.every((e) => !e.hidden()), 'a picture that never decodes holds the dock 1.5 s at most');
+// the dock drawn again while it waits: the line goes on, it does not show all at once
+const mid = [picture(false), picture(false), null].map(tile);
+draw(mid);
+mid[0].pic.ok(); mid[1].pic.complete = true; mid[1].pic.naturalWidth = 256;   // loaded; its load event not handled yet
+draw(mid);
+assert(mid.every((e) => e.hidden()), 'drawn again while waiting: the tiles stay in the line');
+mid[1].pic.ok();
+assert.deepStrictEqual(delays(mid), ['0ms', '45ms', '90ms']);
 
-  // a logo that fails counts as ready (the tile shows the app's name instead)
-  const bad = [picture(false), null].map(tile);
-  ctx.gridEls = bad;
-  ctx.arriveInOrder(bad);
-  bad[0].pic.no(new Error('broken')); await flush(); tick(45 * 2);
-  assert(bad.every((e) => !e.hidden()), 'a broken logo does not hold the dock');
+// a logo that never loads holds the dock for ARRIVE_MAX at most
+const stuck = [picture(false), picture(false), null].map(tile);
+draw(stuck);
+stuck[1].pic.ok();
+tick(1499);
+assert(stuck.every((e) => e.hidden()), 'still waiting for the first logo');
+tick(1);
+assert(stuck.every((e) => !e.hidden()), 'a logo that never loads holds the dock 1.5 s at most');
 
-  console.log('Dock comes in left to right tests passed.');
-})().catch((e) => { console.error(e); process.exit(1); });
+// a logo that fails counts as in (the tile shows the app's name instead)
+const bad = [picture(false), null].map(tile);
+draw(bad);
+bad[0].pic.no();
+assert(bad.every((e) => !e.hidden()), 'a broken logo does not hold the dock');
+
+console.log('Dock comes in left to right tests passed.');
