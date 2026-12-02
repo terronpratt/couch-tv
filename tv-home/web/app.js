@@ -4224,11 +4224,11 @@
   // background (decoding="async"), in any order, so the dock filled in at random (an LG CX loaded all
   // seven within 3 ms, then showed them over a second). Now a tile whose logo has not loaded waits hidden
   // (.arriving), and so does every new tile after it. Once all of them have their logo (or the first has
-  // waited ARRIVE_MAX ms), they fade in together, each ARRIVE_STEP ms after the one before. The browser
-  // keeps that spacing (animation-delay, app.css), so a busy page cannot stretch it: timers stepping
-  // tile by tile ran up to 2 s late on the CX while the home was still building, and waiting for
-  // img.decode() held its dock for 4 s. The dock's logos decode as they are drawn (decoding="sync"), so
-  // a tile comes in whole. Tiles already on screen, and More apps' tiles warmMoreApps made ready, show at
+  // waited ARRIVE_MAX ms) and the TV draws smoothly (whenSmooth), they fade in together, each
+  // ARRIVE_STEP ms after the one before. The browser keeps that spacing (animation-delay, app.css), so a
+  // busy page cannot stretch it: timers stepping tile by tile ran up to 2 s late on the CX while the home
+  // was still building, and waiting for img.decode() held its dock for 4 s. The dock's logos decode as
+  // they are drawn (decoding="sync"), so a tile comes in whole. Tiles already on screen, and More apps' tiles warmMoreApps made ready, show at
   // once as before. The dock drawn again mid-way keeps the line it started.
   var ARRIVE_STEP = 45, ARRIVE_MAX = 1500, ARRIVE_FADE = 180, arriveTimer = 0;
   function tilePicture(el) { return el.querySelector(".face img"); }
@@ -4236,8 +4236,9 @@
     var waiting = false, now = Date.now();
     els.forEach(function (el) {
       if (el._shown) {
-        // drawn again while it fades in (placeTiles put its first classes back): let it finish
-        if (el._fadeAt > now) { el.style.animationDelay = (el._fadeAt - now) + "ms"; el.classList.add("arrived"); }
+        // drawn again (placeTiles put its first classes back): still waiting for smooth frames, or fading in
+        if (el._fadeWait) el.classList.add("arriving");
+        else if (el._fadeAt > now) { el.style.animationDelay = (el._fadeAt - now) + "ms"; el.classList.add("arrived"); }
         return;
       }
       var im = tilePicture(el);
@@ -4263,8 +4264,27 @@
       arriveTimer = setTimeout(arrivePump, ARRIVE_MAX - waited);
       return;
     }
+    line.forEach(function (el) { el._shown = true; el._fadeWait = true; });   // the fade has them now
+    whenSmooth(function () { fadeLine(line); });
+  }
+  // Calls go once the TV draws smoothly: three frames in a row each under 40 ms apart, or after
+  // ARRIVE_MAX ms whatever happens. The CX hardly draws in the first second or so while it decodes the
+  // scene's pictures, and a fade run then was never seen: the whole dock came on at once.
+  function whenSmooth(go) {
+    if (!window.requestAnimationFrame) { go(); return; }
+    var start = Date.now(), last = 0, good = 0;
+    requestAnimationFrame(function frame() {
+      var t = Date.now();
+      good = last && t - last < 40 ? good + 1 : 0;
+      last = t;
+      if (good >= 3 || t - start >= ARRIVE_MAX) go();
+      else requestAnimationFrame(frame);
+    });
+  }
+  function fadeLine(line) {
+    var now = Date.now();
     line.forEach(function (el, k) {
-      el._shown = true;
+      el._fadeWait = false;
       el._fadeAt = now + k * ARRIVE_STEP;
       el.style.animationDelay = k * ARRIVE_STEP + "ms";
       el.classList.remove("arriving");

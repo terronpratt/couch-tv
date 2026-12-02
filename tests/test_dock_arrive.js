@@ -56,6 +56,7 @@ function tile(im) {
 }
 const ctx = {
   gridEls: [],
+  window: {},   // no requestAnimationFrame: the fade starts at once (the smooth-frame wait is tested below)
   Date: { now: () => now },
   setTimeout: (fn, ms) => { const t = { fn, at: now + (ms || 0) }; timers.push(t); return t; },
   clearTimeout: (t) => { timers = timers.filter((x) => x !== t); },
@@ -125,5 +126,32 @@ const bad = [picture(false), null].map(tile);
 draw(bad);
 bad[0].pic.no();
 assert(bad.every((e) => !e.hidden()), 'a broken logo does not hold the dock');
+
+// on the TV the fade waits until frames come smoothly: the CX hardly draws while it decodes the scene,
+// and a fade run then was never seen (the whole dock came on at once)
+let frames = [];
+ctx.window.requestAnimationFrame = ctx.requestAnimationFrame = (fn) => { frames.push(fn); };
+const frame = (gap) => { tick(gap); const f = frames; frames = []; f.forEach((fn) => fn()); };
+const slow = [picture(false), picture(false), null].map(tile);
+draw(slow);
+slow.forEach((e) => e.pic && e.pic.ok());
+assert(slow.every((e) => e.hidden()), 'logos in, but no smooth frames yet: still hidden');
+frame(0); frame(300); frame(250);   // the TV is decoding: frames far apart
+draw(slow);
+assert(slow.every((e) => e.hidden()), 'drawn again while it waits for smooth frames: still hidden');
+frame(17); frame(17);
+assert(slow.every((e) => e.hidden()), 'two smooth frames are not enough');
+frame(17);
+assert(slow.every((e) => !e.hidden() && e.fading()), 'three smooth frames in a row: the fade starts');
+assert.deepStrictEqual(delays(slow), ['0ms', '45ms', '90ms']);
+
+const busy = [picture(false), null].map(tile);
+draw(busy);
+busy[0].pic.ok();
+frame(0);
+for (let i = 0; i < 4; i++) frame(350);
+assert(busy.every((e) => e.hidden()), 'never smooth: waits');
+frame(350);
+assert(busy.every((e) => !e.hidden()), 'but 1.5 s at most');
 
 console.log('Dock comes in left to right tests passed.');
