@@ -15,7 +15,9 @@ const to = appJs.indexOf('  // A little after the dock is drawn');
 assert(from > 0 && to > from, 'the arrive code is where the test looks');
 assert(/gridEls = placeTiles\(\$\("grid"\), gridItems\.map\(appHTML\)\);\n\s*arriveInOrder\(gridEls\);/.test(appJs), 'renderGrid runs it on every dock it draws');
 assert(/#grid > \.tile\.arriving \{ opacity: 0; \}/.test(css), 'a waiting tile is hidden');
-assert(/#grid > \.tile\.arrived \{ animation: tile-arrive \d+ms ease-out backwards; \}/.test(css), 'the fade keeps a tile hidden until its turn');
+assert(/#grid > \.tile\.arrived, #shelf > \.arrived \{ animation: tile-arrive \d+ms ease-out backwards; \}/.test(css), 'the fade keeps a tile hidden until its turn');
+assert(/<html lang="[^"]+" class="entering">/.test(fs.readFileSync(path.join(web, 'index.html'), 'utf8')), 'the page starts hidden, ready to come in');
+assert(/html\.entering[^{]*\{ animation: entrance-safe 1ms 5s forwards; \}/.test(css), 'and comes in by itself after 5 s if app.js never lets it in');
 const dockHTML = appJs.slice(appJs.indexOf('  function dockHTML'), appJs.indexOf('  function slideDock'));
 assert(dockHTML.indexOf('decoding="async"') < 0 && dockHTML.indexOf('decoding="sync"') > 0, 'the dock\'s logos decode as they are drawn, so a tile comes in whole');
 
@@ -63,6 +65,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(appJs.slice(from, to), ctx);
+ctx.ENTERED = true;   // the home has come in already (the entrance is tested at the end)
 const draw = (els) => { ctx.gridEls = els; els.forEach((e) => e.reset()); ctx.arriveInOrder(els); };
 const delays = (els) => els.map((e) => e.style.animationDelay);
 
@@ -153,5 +156,27 @@ for (let i = 0; i < 4; i++) frame(350);
 assert(busy.every((e) => e.hidden()), 'never smooth: waits');
 frame(350);
 assert(busy.every((e) => !e.hidden()), 'but 1.5 s at most');
+
+// as the home first comes in (entrance), the dock waits its turn: after the background, the header and
+// Keep watching, ENTER_DOCK ms after the entrance starts
+ctx.ENTERED = false;
+const first = [picture(false), null].map(tile);
+draw(first);
+first[0].pic.ok();
+frame(0); frame(17); frame(17); frame(17);
+assert(first.every((e) => e.hidden()), 'smooth and ready, but the home has not come in yet: the dock waits');
+const shelf = [tile(null), tile(null)];
+const html = new Set(['entering']);
+ctx.document = { documentElement: { classList: { add: (c) => html.add(c), remove: (c) => html.delete(c), contains: (c) => html.has(c) } } };
+ctx.$ = () => ({ children: shelf });
+ctx.enter(true);
+assert(!html.has('entering') && html.has('entered'), 'the entrance lets the home in');
+assert.deepStrictEqual(delays(shelf), ['450ms', '510ms'], 'Keep watching cards come in from the left after the header');
+assert.deepStrictEqual(delays(first), ['700ms', '745ms'], 'and the dock after them, from the left');
+const late = [picture(false)].map(tile);
+draw(late);
+late[0].pic.ok();
+frame(0); frame(17); frame(17); frame(17);
+assert(!late[0].hidden(), 'a dock tile that comes after the entrance does not wait for it again');
 
 console.log('Dock comes in left to right tests passed.');
