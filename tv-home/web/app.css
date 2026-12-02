@@ -1183,6 +1183,12 @@ html.gearing #football-scores, html.apping #football-scores, html.expanded #foot
    shadow, the photo holds still instead of drifting behind the glass, and the focused tile does not
    sway. The layout, the colours and the focus rings stay as they are. Pictures are asked for at a
    smaller size by app.js. */
+/* The dock comes in left to right (arriveInOrder in app.js): a new tile waits hidden until its logo is
+   decoded and every tile before it is in, then fades in. Opacity only, so the TV's compositor does it;
+   kept in the Lighter home too, where it is ten small tiles once when the home opens. */
+#grid > .tile.arriving { opacity: 0; }
+#grid > .tile.arrived { animation: tile-arrive 180ms ease-out; }
+@keyframes tile-arrive { from { opacity: 0; } to { opacity: 1; } }
 html.lighter *, html.lighter *::before, html.lighter *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html.lighter .bg img.on { animation: none; transform: scale(1.04); }
 html.lighter .tile .face, html.lighter .app .face { box-shadow: none; transition: none; }   /* every tile and app face: their soft shadow was most of the drawing cost (atishay-kasliwal, #62) */

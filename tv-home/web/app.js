@@ -4220,6 +4220,52 @@
     }
     return els;
   }
+  // The dock comes in left to right. A new tile's logo shows once the TV has decoded it, and that finishes
+  // in any order, so the dock used to fill in at random. Now a tile whose picture is not ready waits
+  // hidden (.arriving), and from the first such tile on, every new tile after it waits too, so they come
+  // in one after another from the left, ARRIVE_STEP ms apart, each as soon as its own picture and every
+  // tile before it are there. Tiles already on screen, and More apps' tiles warmMoreApps made ready, show
+  // at once as before. No tile waits more than ARRIVE_MAX ms for its picture.
+  var ARRIVE_STEP = 45, ARRIVE_MAX = 1500, arriveLast = 0, arriveTimer = 0;
+  function tilePicture(el) { return el.querySelector(".face img"); }
+  function arriveInOrder(els) {
+    var waiting = false;
+    els.forEach(function (el) {
+      if (el._shown) return;
+      var im = tilePicture(el);
+      if (!waiting && (!im || (im.complete && im.naturalWidth > 0))) { el._shown = true; return; }
+      waiting = true;
+      el.classList.add("arriving");
+      if (el._arriveAt) return;
+      el._arriveAt = Date.now();
+      if (!im) { el._decoded = true; return; }
+      var done = function () { el._decoded = true; arrivePump(); };
+      if (im.decode) im.decode().then(done, done);
+      else if (im.complete) el._decoded = true;
+      else { im.addEventListener("load", done); im.addEventListener("error", done); }
+    });
+    if (waiting) arrivePump();
+  }
+  function arrivePump() {
+    clearTimeout(arriveTimer);
+    arriveTimer = 0;
+    var now = Date.now();
+    for (var i = 0; i < gridEls.length; i++) {
+      var el = gridEls[i];
+      if (el._shown) continue;
+      if (!el._arriveAt) return;   // drawn since: renderGrid's arriveInOrder starts it again
+      if (!el._decoded && now - el._arriveAt < ARRIVE_MAX) {   // wait for its picture (done pumps again)
+        arriveTimer = setTimeout(arrivePump, ARRIVE_MAX - (now - el._arriveAt));
+        return;
+      }
+      if (now < arriveLast + ARRIVE_STEP) { arriveTimer = setTimeout(arrivePump, arriveLast + ARRIVE_STEP - now); return; }
+      el._shown = true;
+      arriveLast = now;
+      el.classList.remove("arriving");
+      el.classList.add("arrived");
+      setTimeout(function (x) { x.classList.remove("arrived"); }.bind(null, el), 400);
+    }
+  }
   // A little after the dock is drawn, make the tiles More apps will show and decode their icons, out
   // of the page, so even the first Down into More apps finds them ready.
   var warmTimer = 0;
@@ -4258,6 +4304,7 @@
       $("grid").style.gridTemplateColumns = "repeat(" + GRID_COLS + ", " + dockTileRem() + "rem)";
     }
     gridEls = placeTiles($("grid"), gridItems.map(appHTML));
+    arriveInOrder(gridEls);
     if (OLD_ENGINE) {
       // no grid: app.css wraps the tiles in a flex box. The Night dock is exactly as wide as GRID_COLS
       // tiles and their gaps (its padding too); Classic and OLED fill the width the grid would, as the
