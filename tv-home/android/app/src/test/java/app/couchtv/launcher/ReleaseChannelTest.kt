@@ -76,6 +76,70 @@ class ReleaseChannelTest {
         assertTrue(ReleaseChannel.newer("v0.13.8", "0.13"))
         assertFalse(ReleaseChannel.newer("v0.13.8", "0.13.8"))
         assertFalse(ReleaseChannel.newer("v0.13.7", "0.13.8"))
+        // 0.13.9 (Update now on the on-TV app, Home settings from a phone, Send a design) reaches 0.13.8 and older TVs
+        assertTrue(ReleaseChannel.newer("v0.13.9", "0.13.8"))
+        assertTrue(ReleaseChannel.newer("v0.13.9", "0.13"))
+        assertFalse(ReleaseChannel.newer("v0.13.9", "0.13.9"))
+        // 0.13.10 (setup in two steps, the first-run welcome, widgets set up on the phone): two digits after the
+        // last dot still count as a number, so it reaches 0.13.9 and older TVs, and is never older than 0.13.9
+        assertTrue(ReleaseChannel.newer("v0.13.10", "0.13.9"))
+        assertTrue(ReleaseChannel.newer("v0.13.10", "0.13"))
+        assertFalse(ReleaseChannel.newer("v0.13.10", "0.13.10"))
+        assertFalse(ReleaseChannel.newer("v0.13.9", "0.13.10"))
+        // 0.13.11 (Add apps in one sheet, Jost and Cormorant on the TV, the on-TV app's own key) reaches 0.13.10
+        // and older TVs, and is never older than 0.13.10
+        assertTrue(ReleaseChannel.newer("v0.13.11", "0.13.10"))
+        assertTrue(ReleaseChannel.newer("v0.13.11", "0.13.9"))
+        assertTrue(ReleaseChannel.newer("v0.13.11", "0.13"))
+        assertFalse(ReleaseChannel.newer("v0.13.11", "0.13.11"))
+        // 0.13.12 (the TV reports its version and memory with a design fetch, Spotify tidy-ups) reaches 0.13.11 and
+        // older TVs, and is never older than 0.13.11
+        assertTrue(ReleaseChannel.newer("v0.13.12", "0.13.11"))
+        assertTrue(ReleaseChannel.newer("v0.13.12", "0.13.10"))
+        assertFalse(ReleaseChannel.newer("v0.13.12", "0.13.12"))
+        assertFalse(ReleaseChannel.newer("v0.13.11", "0.13.12"))
+        // 0.13.13 (Your home from the account, Setup's account link and inbox, Glass text) reaches 0.13.12 and older TVs
+        assertTrue(ReleaseChannel.newer("v0.13.13", "0.13.12"))
+        assertTrue(ReleaseChannel.newer("v0.13.13", "0.13.11"))
+        assertFalse(ReleaseChannel.newer("v0.13.13", "0.13.13"))
+        assertFalse(ReleaseChannel.newer("v0.13.12", "0.13.13"))
+        // 0.13.14 (Couch TV Helper, apps on your TV in Studio) reaches 0.13.13 and 0.13.12 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.14", "0.13.13"))
+        assertTrue(ReleaseChannel.newer("v0.13.14", "0.13.12"))
+        assertFalse(ReleaseChannel.newer("v0.13.14", "0.13.14"))
+        assertFalse(ReleaseChannel.newer("v0.13.13", "0.13.14"))
+        // 0.13.15 (redesigned Setup, account linking, Tidy up, Make it yours) reaches 0.13.14 and 0.13.13 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.15", "0.13.14"))
+        assertTrue(ReleaseChannel.newer("v0.13.15", "0.13.13"))
+        assertFalse(ReleaseChannel.newer("v0.13.15", "0.13.15"))
+        assertFalse(ReleaseChannel.newer("v0.13.14", "0.13.15"))
+        // 0.13.16 (linking inside Setup with no codes, Send arrives finished) reaches 0.13.15 and 0.13.14 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.16", "0.13.15"))
+        assertTrue(ReleaseChannel.newer("v0.13.16", "0.13.14"))
+        assertFalse(ReleaseChannel.newer("v0.13.16", "0.13.16"))
+        assertFalse(ReleaseChannel.newer("v0.13.15", "0.13.16"))
+        // 0.13.17 (Matter first use, the pool and TV settings, new Fast TV looks) reaches 0.13.16 and 0.13.15 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.17", "0.13.16"))
+        assertTrue(ReleaseChannel.newer("v0.13.17", "0.13.15"))
+        assertFalse(ReleaseChannel.newer("v0.13.17", "0.13.17"))
+        assertFalse(ReleaseChannel.newer("v0.13.16", "0.13.17"))
+        // 0.13.18 (the Windows Setup download is back) reaches 0.13.17 and 0.13.16 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.18", "0.13.17"))
+        assertTrue(ReleaseChannel.newer("v0.13.18", "0.13.16"))
+        assertFalse(ReleaseChannel.newer("v0.13.18", "0.13.18"))
+        assertFalse(ReleaseChannel.newer("v0.13.17", "0.13.18"))
+        // 0.13.19 reaches 0.13.18 and 0.13.17 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.19", "0.13.18"))
+        assertTrue(ReleaseChannel.newer("v0.13.19", "0.13.17"))
+        assertFalse(ReleaseChannel.newer("v0.13.19", "0.13.19"))
+        assertFalse(ReleaseChannel.newer("v0.13.18", "0.13.19"))
+        // 0.13.20 reaches 0.13.19 and 0.13.18 TVs
+        assertTrue(ReleaseChannel.newer("v0.13.20", "0.13.19"))
+        assertTrue(ReleaseChannel.newer("v0.13.20", "0.13.18"))
+        assertFalse(ReleaseChannel.newer("v0.13.20", "0.13.20"))
+        assertFalse(ReleaseChannel.newer("v0.13.19", "0.13.20"))
+        assertFalse(ReleaseChannel.newer("v0.13.10", "0.13.11"))
+        assertFalse(ReleaseChannel.newer("v0.13.8", "0.13.9"))
     }
 
     @Test fun theOldRulesStillHoldForEveryReleaseSoFar() {

@@ -259,7 +259,16 @@ entry). The home itself hides a button that cannot work at the moment. A kids pr
 Server-sent events (`text/event-stream`). Open it with `new EventSource('/api/events')`.
 Each message is `event: now` with the same JSON as `GET /api/now`. Sent once on connect, then
 on every change (app, power, volume, connection). A comment line is sent every 20 s to keep it
-open. Use this instead of polling.
+open. Use this instead of polling. Matter devices are not on it: they come on
+`/api/matter/events` (below), which is behind the pairing rule.
+
+### Matter devices: `/api/matter/...`
+Devices shared from Google Home, Apple Home, SmartThings or Alexa, with this computer as one more
+Matter controller (bridge/matter.py). `GET /api/matter/devices`, `GET /api/matter/events` (server-sent
+`event: matter`, the same JSON as `/devices`, at once and on every change),
+`POST /api/matter/commission {code, address?}`, `POST /api/matter/command {id, action, value?}`,
+`POST /api/matter/remove {id}` and `POST /api/matter/rename {id, name}`, behind the same rule as
+`/api/ha`. Shapes, error keys and set up: [docs/MATTER.md](../docs/MATTER.md).
 
 ### `POST /api/pointer`
 LG only: the TV's pointer (the Magic Remote's cursor), as the phone's touchpad drives it.
@@ -513,15 +522,6 @@ are `POST /api/key` with `previous`, `play_pause` and `next`.
  "art": "https://is1-ssl.mzstatic.com/.../600x600bb.jpg", "position": 42.5, "duration": 215.0}}
 ```
 
-### `GET /api/music/queue`
-The Up next widget: the next songs in the Spotify queue (at most 10: `title`, `artist`, `art` from
-Spotify's own picture host or `null`), read with the Spotify login above (bridge/spotify_now.py, the
-same scopes), at most every 15 seconds. `queue` is `null` when Spotify is not connected on this
-bridge, `[]` when nothing is queued. No other music app shares its queue.
-```json
-{"ok": true, "configured": true, "queue": [{"title": "Low Tide", "artist": "Saltwater Radio", "art": "https://i.scdn.co/image/..."}]}
-```
-
 ### `GET /api/custom-cards`
 The household's own cards (`home.custom_cards`, docs/TV-HOME.md "Custom cards"), read from the file
 or link, cleaned and capped: at most 8, `title` (40 characters), optional `subtitle` (60), `value`
@@ -762,6 +762,8 @@ is optional:
 | `moving_tiles` | The focused tile's slow sway: `true` or `false`. |
 | `dock` | The dock: `mac` (the focused app and its neighbours grow in a wave, the name in a bubble above it) or `classic`. |
 | `lighter` | Lighter home for a slow box (no blur, no soft shadows, a still photo, smaller pictures): `true` or `false`. |
+| `show_clock` | Look, Show the clock: `true` or `false`. |
+| `hi_res` | Look, Sharp pictures on a 4K TV: `"auto"`, `"always"` or `"off"`. |
 | `glass_amount` | How clear the glass is: `1` (frosted) to `5` (very clear). |
 | `clock_style` | The Night clock: `frosted` or `liquid`. |
 | `glass_focus` | Glass app icons, the focused app: `colour` or `glass`. |
@@ -780,6 +782,55 @@ is optional:
 Unknown keys and wrong shapes are dropped. Larger than 32 KB answers `413`. With no bridge (option
 A) the TV keeps them alone. The on-TV app (option C) keeps them in its own `/api/settings` under
 the same `settings` key, next to its setup settings.
+
+### The phone's Home settings page: `/setup` and the calls it makes
+The same page the on-TV app serves from the TV (`on-tv/web/setup.html`), served here for every TV this
+bridge runs (Samsung, LG, VIDAA, Titan, Saphi, Panasonic, TiVo, Vega, Roku, Apple TV, an Android TV with a
+computer). The TV home's Home settings shows its QR (Change this on your phone, with the address and a
+code for a computer), and Hold OK on a widget offers Edit on your phone. Code: `bridge/phonepage.py`.
+
+- `GET /api/phone-link` (the TV home asks, with the key): `{"url": "http://<this computer>:5400/setup#pin=NNNNNN", "pin_expires_in": 170}`.
+  The address is the one the TV reached the bridge by; `?tv=<id>` is added for a TV that is not the default.
+- `POST /api/pair` `{"pin": "123456"}`: the code shown on the TV, for the pairing key (`{"token": "<key>"}`,
+  the key the phone remote pairs with). A code lasts 3 minutes, is used once, and 5 different wrong tries throw it
+  away (the same wrong code again from one address is not a new try); wrong codes count towards the 5 wrong keys
+  a minute per address, and an address with 5 different wrong codes in 10 minutes waits (`429`
+  `err_pairing_locked`, `retry_after`) until the oldest is 10 minutes old. 15 wrong codes in 10 minutes while a
+  code is live lock code pairing for 10 minutes (`429` with `retry_after` and `Retry-After`); one address adds
+  at most 5 of them and the same wrong code again is not counted, so one caller alone never locks it, and a try
+  with no live code never counts. `POST /api/pair/start` (no key, no body, `?tv=<id>` for a TV that is not the
+  default): the live code when it has more than 90 seconds left (the one in the TV's QR), else a new one,
+  shown as a line on that TV's home ("Show a code on the TV"); the answer never holds it. Both refuse
+  `Origin: null` and `file:` with `403`.
+- `POST /api/settings` `{"settings_patch": {"place": {...} or null}}`: the phone changes only the town
+  (`name`, `area`, `lat`, `lon`, `timezone`; other keys answer `400`). When the TV home then sends its whole
+  copy with an older `"seen"` (the `updated` it last read), the phone's `place` and `photos` stay as they
+  are here and the answer names them in `"kept"`, so the TV home takes them. `GET` also answers `"mode":
+  "bridge"`, `people`, `weather` and `tv_name` for the page.
+- `POST /api/photos` (the picture itself as the body, a JPEG, PNG or WebP, up to 25 MB, the key checked
+  before it is read): turned the right way up, made no bigger than the screen (1920 by 1080; a portrait photo
+  fits the screen turned) with Pillow, one photo at a time, kept as `data/photos/bridge<random>.jpg` and
+  listed in that TV's `photos` as `{"id", "file"}`. Up to 50, 100 megapixels at most (`413`), `415` for
+  anything else (PostScript, PSD, TIFF and the other formats Pillow reads are never opened).
+  `GET /api/photo/<file>` (the key in the header, or `?key=` for the TV home's picture; never a cookie) and
+  `POST /api/photos/remove` `{"id"}`. A photo the TV home's own copy no longer lists is deleted when it sends
+  that copy; a copy with no `"seen"` (an older TV home) keeps the phone's photos.
+- `GET /api/athome` and `POST /api/athome` `{"edit": {...}}`: At home (`note`, `lists`, `wifi`, `guide`,
+  `cal_url`, `stay_url`, `checkin`, `checkout`) and a design's widget settings (`widget_set`, `design_apps`)
+  stay in the TV home's own store on the TV. A change waits here until the TV home asks for it, it applies
+  it exactly as on the on-TV app (app.js `atHomeEdit`) and answers back, and the phone gets that answer
+  (up to 12 seconds). With the TV home not open (it has not asked in 30 seconds) the answer is
+  `{"live": false, "queued": true}` and the change waits (up to 20); lists, the guide and widget changes are
+  refused with `409` instead, as they are sent whole. Up to 64 KB per change.
+- The TV home's side, with the key: `GET /api/phone/inbox?home=1` (every 10 seconds, every second while a
+  phone page is in use or a code is showing: `{"edits": [{"id", "edit"}], "fast", "pin", "pin_gen",
+  "settings_at", "want_view"}`; `pin_gen` changes whenever the code does, and the TV home then asks for its QR
+  again, so a used code never stays in it), `POST /api/phone/done` `{"id", "result"}`, and `POST /api/phone/view` `{"athome": {...}}`
+  (its At home view, a calendar link as its host only; up to 256 KB, kept in memory only, never on disk).
+
+The page leaves out what is set up on this computer instead (the TV's name, Ask AI, the TV's keys,
+updates, phones, Use as home screen). With no computer at all (option A), the Couch TV home app serves the
+same page itself (`tv-home/android`, `PhoneServer.kt`, port 5400) with the on-TV app's own pairing.
 
 ### Calendar: `POST /api/calendar`
 For couch-tv Studio's Agenda widget on a TV whose home this computer runs (a Samsung, LG, Philips,
@@ -945,7 +996,9 @@ read (some players never go idle). A home screen drawn in a web view shows only 
 
 ### `POST /api/tap`
 `{"label": "Install"}` (or `{"x": 204, "y": 780}`): presses that label with `input tap`.
-Refuses buy, subscribe, sign in and price buttons (`403`).
+Refuses buy, subscribe, sign in and price buttons (`403`, `err_not_pressing_sensitive`), and buttons that reset,
+erase or remove something on the TV: factory reset, clear data, uninstall, disable, developer options and the like
+(`403`, `err_not_pressing_harmful`). A tap by `x` and `y` is checked against the label of the smallest on-screen item at that point. Arrow keys and OK still reach them: this guards against a slip, it is not a lock.
 
 ### `GET /api/screen-small`
 The screen as a 960 wide JPEG for Claude (the PNG from `/api/screenshot` is about 1.3 MB).

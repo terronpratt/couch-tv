@@ -27,7 +27,7 @@ TVs, see their pages, and so has Hisense VIDAA; Philips Titan OS has answered a 
 | Fire TV on Vega OS (Stick 4K Select, Stick HD 2026, 4K gen 3) | App only: built with Amazon's free developer tools | With a computer at home that stays on: an app the bridge opens when the stick comes up, not a home screen (Amazon's Home button still opens Amazon's home). Phone remote arrows and OK while couch-tv is in front ([FIRE-VEGA.md](FIRE-VEGA.md)) | No |
 | Samsung (Tizen) | App only | As an app the bridge opens on power-on, not a home screen ([SAMSUNG.md](SAMSUNG.md)) | No |
 | LG (webOS) | Home screen: root only, fragile. As an app: while Developer Mode lasts ([LG.md](LG.md)) | As an app the bridge opens on power-on, like Samsung. Built, and run on thirteen real LGs so far ([LG.md](LG.md)) | No |
-| Roku (TV or box) | App only (a sideloaded channel), while Developer Mode is on | As a channel the bridge opens on power-on, like Samsung and LG. Built from Roku's documentation. The channel has run on one real Roku TV (Roku OS 16, no bridge; Roku OS 16 refuses a channel's own ECP, so there the app list is baked in at build time with `--apps-from`). The bridge, the power on hook and deep links are **not yet seen on a real Roku** ([ROKU.md](ROKU.md)) | No |
+| Roku (TV or box) | App only (a sideloaded channel), while Developer Mode is on | As a channel the bridge opens on power-on, like Samsung and LG. Built from Roku's documentation. The channel has run on two real Roku TVs (Roku OS 16, no bridge; Roku OS 16 refuses a channel's own ECP, so there the app list is baked in at build time with `--apps-from`). The bridge, the power on hook and deep links are **not yet seen on a real Roku** ([ROKU.md](ROKU.md)) | No |
 | Hisense VIDAA | App only: a Couch TV tile on firmware that still allows it, else the TV's browser | With a computer at home that stays on: a page the bridge opens on power-on, like Samsung and LG (VIDAA's Home button still opens VIDAA's home unless you turn on `keep_home`). Confirmed on a real Hisense 55U7N, VIDAA 9 ([VIDAA.md](VIDAA.md), #128). On older firmware (P0218) it connects, pairs and opens itself from a saved browser bookmark, but that TV Browser gives the page a mouse cursor only, so you point and click, couch-tv's own settings and app management can't be reached from the couch and loading is slow; for the full experience plug in a Google TV streamer (thanks trentosc, #131) | No |
 | Philips on Titan OS (mostly Europe, from 2023) | Needs a Titan app (Titan's store or DevView), not there yet | With a computer at home that stays on: the phone remote works now (power, keys, volume, inputs, opening apps); the home opens once there is a Titan app. Checked on a real TV, a 43PUS8909/12 ([PHILIPS-TITAN.md](PHILIPS-TITAN.md)) | No |
 | Older Philips with Saphi (about 2015 to 2019, not Android) | No | With a computer at home that stays on: phone remote, and couch-tv's page opens in the TV's browser if your set offers it; no real home screen (Philips's Home button still opens Philips's menu). Depends on the model and firmware ([PHILIPS-SAPHI.md](PHILIPS-SAPHI.md)) | No |
@@ -42,7 +42,7 @@ receivers. So option B on a VIZIO is the phone remote and the assistant, not a h
 Home Assistant's Cast dashboards or a DashCast style tool can try showing couch-tv's page that way and report
 back ([VIZIO.md](VIZIO.md), "One open experiment"); couch-tv has no code for it.
 
-**couch-tv Setup** (the desktop app in `setup-app/`) does option A, plus the phone remote from option C, on
+**Couch TV Setup** (the desktop app in `setup-app/`) does option A, plus the phone remote from option C, on
 Google TV, Android TV 7.1 and newer and Fire OS. The other systems above have their own way (linked in the
 table), not through the app. When a TV never asks "Allow USB debugging?" over Wi-Fi, the app walks through
 the fixes and then the phone only way; Android 6 and 7.0 TVs are set up from a computer with docs/SETUP.md.
@@ -61,8 +61,13 @@ Not tested by the author. Each line is what someone said worked on their own dev
   App brought it back after the monitor was switched off and on. The install stopped printing at
   65% but the app was there. If the install service is unreachable after Developer Mode, unplug
   the monitor for a minute ([issue #93](https://github.com/Seagey/couch-tv/issues/93)).
+- **Samsung UN40KU6290 (KU6290, 2016, Tizen 2.4, US): works as an app with no computer left
+  running**, set up from Windows with `samsung/build.py` (no `--bridge`) and Apps2Samsung, Classic
+  look. The oldest Samsung so far. Its browser needed the old-engine fixes in
+  [SAMSUNG.md](SAMSUNG.md) ("On a real 2016 TV"); without them the home is a black screen. Apps whose
+  own icon the TV will not share show their name. The bridge and the Night scenes were not tried.
 - **Samsung UE49NU8005 (NU8000, 2018, Tizen 4.0): works as an app the bridge opens**, reported by
-  cvrpierre with the bridge on Ubuntu (Python 3.14). The oldest Samsung so far. Its One Remote has
+  cvrpierre with the bridge on Ubuntu (Python 3.14). Its One Remote has
   no number keys, and 1 2 3 4 5 on its on-screen 123 pad did not open the Developer Mode box here;
   the same digits sent through the bridge (`POST /api/key`, `1` to `5`, with the Apps screen open)
   did, once the TV had allowed the remote. Apps2Samsung's install stopped printing at 21 to 23% both
@@ -139,7 +144,7 @@ Not tested by the author. Each line is what someone said worked on their own dev
   button watch covers TVs where the TV's own home still wins, and `undo.sh` puts back whichever
   home the TV had before.
 - **Google TV where the home choice does not stick.** On some boxes (a Xiaomi, issue #54) Google's home stays the resolved home after `apply.sh`, so every Home press opens it first and the Home button watch brings couch-tv back (a moment later, and again after the quick presses settle). `apply.sh` says so when it sees this. It is not an error.
-- **Android TV 10 and newer, no computer (issue #98).** couch-tv can ask Android to make it the home (`RoleManager.ROLE_HOME`), which shows Android's own "default home app" screen; below Android 10 it opens Home settings or the "Select a home app" chooser. This is how a Haier on Android TV 11 with no computer gets a home. On Google TV the TV's own home can still win the Home key, so the Home button watch from `apply.sh` is needed there. Nothing here switches off the TV's own home.
+- **Android TV 10 and newer, no computer (issue #98).** couch-tv can ask Android to make it the home (`RoleManager.ROLE_HOME`), which shows Android's own "default home app" screen; below Android 10 it opens Home settings or the "Select a home app" chooser. This is how a Haier on Android TV 11 with no computer gets a home. On a TV with Google's Android TV Home (`com.google.android.tvlauncher`) the on-TV app does not ask until it can press keys on the TV: on a TCL on Android TV 11 switching the home on put Google's home in front with no question (23 Nov 2026), and Home kept opening Google's home anyway, so its setup screen points to Make Home open Couch TV instead. On Google TV the TV's own home can still win the Home key, so the Home button watch from `apply.sh` is needed there. Nothing here switches off the TV's own home.
 - **Where the settings are.** Google TV: Settings, System, About (and Developer options under
   System). Android TV 9 to 11: Settings, Device Preferences, About (and Developer options under
   Device Preferences).
@@ -183,7 +188,7 @@ Not tested by the author. Each line is what someone said worked on their own dev
 - **Roku** channels are BrightScript and SceneGraph, not web pages, so the home is drawn again natively
   (`roku/`) and the bridge talks to the Roku over its External Control Protocol on port 8060
   (`bridge/roku.py`). Built from Roku's documentation, tested against a test Roku and a BrightScript
-  simulator, then run as a channel on one real Roku TV (Roku OS 16.0.4, no bridge, thanks mjiles, #152); the
+  simulator, then run as a channel on two real Roku TVs (Roku OS 16.0.4, no bridge, thanks mjiles, #152, and abishek-oss, #375); the
   bridge path is still not seen on a real one. Roku OS 16 refuses a channel's own ECP (403), so with no
   bridge `roku/build.py --apps-from <roku address>` copies the app list and icons in at build time and the
   list is a snapshot. A sideloaded channel is always one at a time, and newer Roku OS limits
