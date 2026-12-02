@@ -38,6 +38,7 @@
 //   kwstyle=poster      home.keep_watching_style: the Night row as Classic poster tiles
 //   music=1             Now playing: a pretend song in Spotify (music=paused: paused; music=noart: no cover)
 //   newapp=1            an app turns up that this TV has not seen before (the New dot)
+//   lg=1                an LG with the bridge: its own controls in the Controls panel (picture and sound mode, Sound out, Wi-Fi...)
 //   down                the bridge is not answering      offline=1   the saved copy, no bridge at all
 //   reset=1             forget everything this preview saved (orders, people, the look, Home settings)
 //   ha=1                smart home: a pretend Home Assistant with two rooms and three scenes
@@ -46,6 +47,7 @@
 //                       animated, so no real faces) and two allowed apps. The parent PIN is 1234.
 //                       kids=empty: the same profile with nothing on the shelf yet
 //   cards=1             custom cards (home.custom_cards): three sample cards at the end of the row
+//   trending=1          Trending on your apps (home.trending): four sample titles after the cards
 //   follow=1            home.shelf_follows_app: on an app tile the row shows only that app's cards, as
 //                       "Recently on <app>" (YouTube: two pretend videos, the way the bridge sends them)
 //   update=1            Home settings, Updates, with a pretend 0.4 waiting (update=latest: none
@@ -184,6 +186,8 @@
   // ?cards=1: home.custom_cards with three sample cards (docs/TV-HOME.md, Custom cards); the third has a
   // javascript: link and a script in its title, which must show as plain text and open nothing
   if (arg("cards")) cfg.home.custom_cards = true;
+  // ?trending=1: home.trending, four sample titles from /api/trending below
+  if (arg("trending")) cfg.home.trending = true;
   if (arg("place")) cfg.weather.place = arg("place");
   // ?nowx=1: no place set (a TV set up with just a phone): the home asks for a town, never a sample one
   if (arg("nowx")) cfg.weather = null;
@@ -320,6 +324,12 @@
     return LOGOS.indexOf(pkg) >= 0 ? "../../remote/src/app-logos/" + pkg + ".png" : null;
   };
   window.MOCK_APPS = apps.map(function (a) { return { kind: "app", name: a[1], package: a[0], colour: a[2] }; });
+  // ?lg=1: an LG with the bridge, whose own controls are in the Controls panel (app.js lgItems)
+  if (/[?&]lg=1/.test(location.search)) {
+    window.MOCK_LG = true;
+    // what an OLED65CX's connection manager reported (lg/app/webos.js wifiStatus), with a made-up network
+    window.MOCK_WIFI = { state: "connected", ssid: "Home Wi-Fi", internet: true, ip: "192.168.1.69", channel: 149, wired: false, wiredIp: "" };
+  }
 
   // ---------- a pretend Home Assistant (smart home, smarthome.js) ----------
   // Stands in for the launcher's window.TVHA. Made up rooms and scenes, nothing real is switched.
@@ -535,6 +545,8 @@
 
   var sleepEnds = /[?&]sleep\b/.test(q) ? new Date(Date.now() + 42 * 60000).toISOString() : null;
   var picture = "calibrated";
+  var popupsUntil = null;
+  var lgMock = { sound_output: "tv_speaker", picture_mode: null, sound_mode: null };
   // pretend songs for ?music= (made up, with the scenes as covers)
   var SONGS = [["Golden Hour Drive", "The Weekend Shifts", "scene-golden"], ["Low Tide", "Saltwater Radio", "scene-water"],
                ["Fog Lights", "Northern Rivers Club", "scene-fog"]];
@@ -598,6 +610,16 @@
           return resolve({ ok: true, result: { ok: true }, airplay: JSON.parse(JSON.stringify(AP)) });
         }
         if (path.indexOf("/api/music") === 0) return resolve({ ok: true, music: arg("music") ? mockSong() : null });
+        if (path.indexOf("/api/trending") === 0) {
+          // pictures from this page's own scenes, as full links (the home takes only http(s) pictures)
+          var tpic = function (n) { return location.origin + location.pathname.replace(/[^/]*$/, "") + "backgrounds/" + n; };
+          var tapp = function (id, name, pkg) { return { id: id, name: name, package: pkg }; };
+          return resolve({ ok: true, updated: "2030-01-01T09:00:00+00:00", items: arg("trending") ? [
+            { id: "trend:ts1", title: "The Good Daughter", year: 2026, type: "tv", service: "stan", backdrop: tpic("scene-fog.jpg"), app: tapp("stan", "Stan", "au.com.stan.and") },
+            { id: "trend:ts2", title: "The Body", year: 2026, type: "tv", service: "netflix", backdrop: tpic("scene-water.jpg"), app: tapp("netflix", "Netflix", "com.netflix.ninja") },
+            { id: "trend:ts3", title: "<b>Cunk</b> on Cinema", year: 2026, type: "tv", service: "netflix", backdrop: "javascript:alert(1)", app: tapp("netflix", "Netflix", "com.netflix.ninja") },
+            { id: "trend:ts4", title: "The Altruists", year: 2026, type: "tv", service: "prime-video", backdrop: tpic("scene-golden.jpg"), app: tapp("prime-video", "Prime Video", "com.amazon.amazonvideo.livingroom") }] : [] });
+        }
         if (path.indexOf("/api/custom-cards") === 0) return resolve({ ok: true, cards: arg("cards") ? [
           { title: "Solar today", subtitle: "Roof panels", value: "18.4 kWh", app: "com.google.android.youtube.tv" },
           { title: "Bin night", subtitle: "Put out by 7 pm", value: "Recycling", url: "https://example.com/bins" },
@@ -686,6 +708,25 @@
         }
         if (path.indexOf("/api/bluetooth-audio") === 0) {
           return resolve({ ok: true, supported: true });
+        }
+        // LG's own controls (bridge/lg.py, what a real OLED65CX answered): ?lg=1 stands in an LG
+        if (path.indexOf("/api/lg/") === 0) {
+          if (!/[?&]lg=1/.test(location.search)) return reject({ status: 400, key: "err_lg_controls_unsupported", message: "only an LG has these controls" });
+          if (method === "POST") ["picture_mode", "sound_mode", "sound_output"].forEach(function (k) { if (k in body) lgMock[k] = body[k]; });
+          return resolve({ ok: true, supported: true, on: true, sound_output: lgMock.sound_output,
+            picture_mode: lgMock.picture_mode, sound_mode: lgMock.sound_mode,
+            inputs: [{ id: "HDMI_1", label: "HDMI 1", port: 1, connected: false, devices: [] },
+              { id: "HDMI_2", label: "HDMI 2", port: 2, connected: true, devices: ["Apple TV"] },
+              { id: "HDMI_3", label: "HDMI 3", port: 3, connected: false, devices: [] }],
+            picture_modes: ["vivid", "normal", "eco", "cinema", "sports", "game", "filmMaker", "expert1", "expert2"],
+            sound_modes: ["aiSoundPlus", "standard", "movie", "news", "sports", "music", "game"],
+            sound_outputs: ["tv_speaker", "external_optical", "external_arc", "bt_soundbar", "headphone"] });
+        }
+        // Do Not Disturb for an LG's pop-ups (bridge/lg.py): ?popups=1 stands in an LG
+        if (path.indexOf("/api/popups") === 0) {
+          if (!arg("popups")) return resolve({ ok: true, supported: false, paused_until: null });
+          if (method === "POST") popupsUntil = body.minutes ? new Date(Date.now() + body.minutes * 60000).toISOString() : null;
+          return resolve({ ok: true, supported: true, paused_until: popupsUntil });
         }
         if (path.indexOf("/api/screens/open") === 0) return resolve({ ok: true, note: "" });
         if (path.indexOf("/api/screens") === 0) return resolve({ ok: true, screens: screens });

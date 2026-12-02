@@ -51,7 +51,11 @@ Needs the bridge running on a computer that stays on (README, option B), on the 
    Apple TV shows. Or, with the bridge running, `POST /api/appletv/pair` with `{}`, then with `{"pin": "1234"}`.
 4. Start the bridge. The phone remote now shows the Apple TV.
 
-Give the Apple TV a fixed address in your router so it never moves.
+Give the Apple TV a fixed address in your router so it never moves. The port can still change when the Apple
+TV restarts (49157 one day, 49153 the next): when the bridge gets no answer on it, it asks the network where
+the Apple TV is now, at most once a minute, and carries on there. It logs "found on the network at ...".
+`config.json` keeps the old port, so after a bridge restart the first minute may pass before it finds the
+new one; set the new port there to skip that.
 
 ## The home app: Couch TV
 

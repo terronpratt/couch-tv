@@ -91,6 +91,10 @@ design came from your phone. Anything else, or nothing, is an AI agent ("from yo
 words reach the TV. `listening` is false when the TV home has not asked in the last 30 seconds (it is not
 open): it shows the design when it next opens, within 10 minutes.
 
+On an LG with the bridge, a message also shows as LG's own small pop-up when another app or an input is
+in front, and the answer's `popup` says whether it did; `"popup": false` keeps it on the home only
+([docs/LG.md, Pop-ups over other apps](LG.md#pop-ups-over-other-apps)).
+
 A message is plain text: no link is made clickable and nothing in it is run. A design code is only a code:
 the TV fetches the design from couch-tv Studio's store itself and puts it through the same gate as a typed
 code. Nothing is kept on disk.

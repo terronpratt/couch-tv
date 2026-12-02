@@ -50,6 +50,8 @@ class SayHttp(AioHTTPTestCase):
         app.router.add_get("/api/say", server.h_say)
         app.router.add_post("/api/say/message", server.h_say_message)
         app.router.add_post("/api/say/design", server.h_say_design)
+        app.router.add_get("/api/popups", server.h_popups_get)
+        app.router.add_post("/api/popups", server.h_popups_set)
         return app
 
     @unittest_run_loop
@@ -93,6 +95,63 @@ class SayHttp(AioHTTPTestCase):
             self.assertEqual(j["message"]["text"], "Dinner is ready")
             self.assertEqual(j["design"]["code"], "ABCDE-FGHJK")
             self.assertEqual(j["ask"]["a"], "Bluey at 7")
+
+    @unittest_run_loop
+    async def test_lg_pops_it_up_over_other_apps(self):
+        class FakeLG:
+            def __init__(self, answer):
+                self.answer, self.got = answer, []
+
+            async def popup(self, text):
+                self.got.append(text)
+                return self.answer
+
+        lgtv = FakeLG("sent")
+        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: lgtv}):
+            j = await (await self.client.post("/api/say/message", json={"text": "Dinner is ready", "from": "Claude"})).json()
+            self.assertEqual(j["popup"], "sent")
+            self.assertEqual(lgtv.got, ["Claude: Dinner is ready"])
+            # "popup": false keeps it on couch-tv's home only
+            j = await (await self.client.post("/api/say/message", json={"text": "hi", "popup": False})).json()
+            self.assertNotIn("popup", j)
+            self.assertEqual(len(lgtv.got), 1)
+            # a pop-up that did not show never fails the message
+            with patch.dict(server.TVS, {server.DEFAULT_TV: FakeLG("failed")}):
+                r = await self.client.post("/api/say/message", json={"text": "hi"})
+                self.assertEqual(r.status, 200)
+                self.assertEqual((await r.json())["popup"], "failed")
+        # a TV with no pop-ups (Android TV, Samsung...) answers as before
+        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: object()}):
+            j = await (await self.client.post("/api/say/message", json={"text": "hi"})).json()
+            self.assertNotIn("popup", j)
+            self.assertEqual(j["message"]["text"], "hi")
+
+    @unittest_run_loop
+    async def test_do_not_disturb_for_pop_ups(self):
+        import lg
+        t = lg.LGTV({"id": server.DEFAULT_TV, "name": "Test", "kind": "lg", "ip": "192.0.2.1"})
+        with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: t}):
+            j = await (await self.client.get("/api/popups")).json()
+            self.assertEqual((j["supported"], j["paused_until"]), (True, None))
+            j = await (await self.client.post("/api/popups", json={"minutes": 120})).json()
+            self.assertTrue(j["paused_until"])
+            self.assertTrue(t.popups_paused())
+            j = await (await self.client.post("/api/popups", json={"minutes": 0})).json()
+            self.assertIsNone(j["paused_until"])
+            for bad in ({}, {"minutes": "soon"}, {"minutes": -1}, {"minutes": 601}):
+                r = await self.client.post("/api/popups", json=bad)
+                self.assertEqual(r.status, 400, bad)
+        # a TV with no pop-ups says so, and cannot be paused
+        t_off = lg.LGTV({"id": server.DEFAULT_TV, "name": "Test", "kind": "lg", "ip": "192.0.2.1", "popups": False})
+        for other in (object(), t_off):
+            with patch.object(config, "PAIRING_KEY", ""), patch.dict(server.TVS, {server.DEFAULT_TV: other}):
+                j = await (await self.client.get("/api/popups")).json()
+                self.assertFalse(j["supported"])
+                r = await self.client.post("/api/popups", json={"minutes": 60})
+                self.assertEqual(r.status, 400)
+        with patch.object(config, "PAIRING_KEY", "secretkey1234"):
+            r = await self.client.post("/api/popups", json={"minutes": 60})
+            self.assertEqual(r.status, 401)
 
     @unittest_run_loop
     async def test_pairing_key_guards_it(self):

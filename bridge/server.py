@@ -28,6 +28,7 @@ import apps
 import config
 import agenda
 import custom_cards
+import trending
 import finder
 import history_import
 import kids
@@ -2390,7 +2391,85 @@ async def h_say(request):
 
 async def h_say_message(request):
     data = await body(request)
-    return ok(message=say.message(_current.get(), data.get("text"), data.get("from"), data.get("seconds")))
+    m = say.message(_current.get(), data.get("text"), data.get("from"), data.get("seconds"))
+    out = {"message": m}
+    # An LG shows it as its own pop-up over Netflix or an input too, when couch-tv is not in front
+    # (lg.LGTV.popup). It never holds the answer up for long and never fails the message.
+    t = TVS.get(_current.get())
+    if data.get("popup") is not False and hasattr(t, "popup"):
+        out["popup"] = await t.popup(f'{m["from"]}: {m["text"]}')
+    return ok(**out)
+
+
+def _popups_state(t):
+    can = hasattr(t, "popup") and getattr(t, "popups", False)
+    until = t.popups_paused_until if can and t.popups_paused() else 0
+    return {"supported": bool(can),
+            "paused_until": datetime.fromtimestamp(until, HOME_TZ).isoformat(timespec="seconds") if until else None}
+
+
+# Do Not Disturb for an LG's pop-ups (the home's Controls panel): GET reads it, POST {"minutes": n} holds
+# them for n minutes (0 lets them through again). Messages still reach couch-tv's home either way.
+async def h_popups_get(request):
+    return ok(**_popups_state(TVS.get(_current.get())))
+
+
+async def h_popups_set(request):
+    data = await body(request)
+    t = TVS.get(_current.get())
+    if not _popups_state(t)["supported"]:
+        raise ApiError(400, "this TV has no pop-ups", key="err_popups_unsupported")
+    try:
+        minutes = float(data.get("minutes"))
+    except (TypeError, ValueError):
+        raise ApiError(400, "minutes is required (0 lets pop-ups through again)", key="err_minutes_required")
+    if not 0 <= minutes <= t.MAX_PAUSE_MINUTES:
+        raise ApiError(400, f"minutes must be 0 to {t.MAX_PAUSE_MINUTES}", key="err_minutes_range")
+    t.pause_popups(minutes)
+    return ok(**_popups_state(t))
+
+
+# LG's own controls, for the home's LG tiles (an LG with the bridge only): GET reads the inputs and the
+# sound output, and says which picture and sound mode couch-tv set last (LG gives no way to read them);
+# POST {"picture_mode": "vivid"}, {"sound_mode": "movie"} or {"sound_output": "tv_speaker"} changes one.
+# The names are LG's own (lg.PICTURE_MODES, SOUND_MODES, SOUND_OUTPUTS).
+def _lg_controls_tv():
+    t = TVS.get(_current.get())
+    if not hasattr(t, "set_picture_mode"):
+        raise ApiError(400, "only an LG has these controls", key="err_lg_controls_unsupported")
+    return t
+
+
+async def _lg_state(t, inputs=True):
+    on = bool(t.connected and t.registered and t.is_on is not False)
+    return {"supported": True, "on": on,
+            "sound_output": await t.sound_output() if on else None,
+            "inputs": (await t.inputs() if on else []) if inputs else None,
+            "picture_mode": t.picture_mode_set, "sound_mode": t.sound_mode_set,
+            "picture_modes": list(lg.PICTURE_MODES), "sound_modes": list(lg.SOUND_MODES),
+            "sound_outputs": list(lg.SOUND_OUTPUTS)}
+
+
+async def h_lg_controls_get(request):
+    return ok(**await _lg_state(_lg_controls_tv()))
+
+
+async def h_lg_controls_set(request):
+    data = await body(request)
+    t = _lg_controls_tv()
+    setters = (("picture_mode", t.set_picture_mode), ("sound_mode", t.set_sound_mode), ("sound_output", t.set_sound_output))
+    chosen = [(k, fn) for k, fn in setters if k in data]
+    if len(chosen) != 1:
+        raise ApiError(400, "give one of picture_mode, sound_mode or sound_output", key="err_lg_one_control")
+    k, fn = chosen[0]
+    if not isinstance(data[k], str):
+        raise ApiError(400, f"{k} must be one of LG's names", key="err_lg_bad_value", vars={"value": str(data[k])})
+    try:
+        await fn(data[k])
+    except lg.LGError as e:
+        raise ApiError(502, f"the TV said no: {e}", key=getattr(e, "key", None), vars=getattr(e, "vars", None))
+    record_action(request, "lg_control", {k: data[k]}, True)
+    return ok(**await _lg_state(t, inputs=False))
 
 
 async def h_say_design(request):
@@ -3071,6 +3150,22 @@ async def h_custom_cards(request):
     return ok(cards=await custom_cards.get(config.CUSTOM_CARDS, log, force=force))
 
 
+# ---------- trending on your apps (home.trending, bridge/trending.py) ----------
+async def h_trending(request):
+    """What is trending in the home's country on the apps this TV has, for the home's Keep watching
+    row. The TV home asks only while the row is switched on."""
+    # the apps this TV has; before its list is first read, every app the bridge knows
+    known = await installed_packages(wait=False) is not None
+    have = {a["id"]: a for a in apps.APPS if a.get("jw") and (not known or is_installed(a))}
+
+    def app_of(service):
+        a = have.get(service)
+        return {"id": a["id"], "name": a["name"], "package": pkg_of(a)} if a else None
+
+    items, updated = await trending.get(app_of, log=log)
+    return ok(items=items, updated=updated)
+
+
 # ---------- app order, arranged from the phone ----------
 # The TV home reports the apps it has (home-apps.<tv>.json, in its default order); the phone saves
 # the order and where the "More apps" line sits (app-order.<tv>.json). Apps above the line show in
@@ -3254,6 +3349,8 @@ def clean_settings(s):
             o["align"] = sp["align"]
         if o:
             out["spotify"] = o
+    if isinstance(s.get("trending"), bool):
+        out["trending"] = s["trending"]
     if isinstance(s.get("ambient_music"), bool):
         out["ambient_music"] = s["ambient_music"]
     if isinstance(s.get("sun_sync"), bool):
@@ -3299,6 +3396,10 @@ def clean_settings(s):
         out["hidden_apps"] = [x for x in dict.fromkeys(s["hidden_apps"]) if isinstance(x, str) and _PACKAGE.fullmatch(x)][:200]
     if isinstance(s.get("quick"), list):
         out["quick"] = [x for x in dict.fromkeys(s["quick"]) if x in config.QUICK_IDS]
+    if isinstance(s.get("cc_order"), list):   # the Controls panel's tiles, as arranged with a long press of OK
+        out["cc_order"] = [x for x in dict.fromkeys(s["cc_order"]) if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]{0,23}", x)][:40]
+    if isinstance(s.get("cc_hidden"), list):   # the Controls panel's tiles hidden with a long press of OK
+        out["cc_hidden"] = [x for x in dict.fromkeys(s["cc_hidden"]) if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]{0,23}", x)][:40]
     sc = s.get("soundscape")
     if isinstance(sc, dict) and sc.get("type") in config.SOUNDSCAPE_TYPES:
         out["soundscape"] = {"type": sc["type"], "volume": config._float(sc.get("volume"), 0.5, 0.0, 1.0),
@@ -6111,11 +6212,15 @@ def make_app():
     r.add_post("/api/say/message", h_say_message)
     r.add_post("/api/say/design", h_say_design)
     r.add_post("/api/say/scene", h_say_scene)
+    r.add_get("/api/popups", h_popups_get)
+    r.add_post("/api/popups", h_popups_set)
     r.add_get("/api/tizen/next", h_tizen_next)
     r.add_post("/api/tizen/answer", h_tizen_answer)
     r.add_get("/api/tizen/icon", h_tizen_icon)
     r.add_get("/api/webos/apps", h_webos_apps)
     r.add_get("/api/webos/icon/{id}", h_webos_icon)
+    r.add_get("/api/lg/controls", h_lg_controls_get)
+    r.add_post("/api/lg/controls", h_lg_controls_set)
     r.add_get("/api/roku/apps", h_roku_apps)
     r.add_get("/api/roku/icon/{id}", h_roku_icon)
     r.add_get("/api/vega/keys", h_vega_keys)
@@ -6154,6 +6259,7 @@ def make_app():
     r.add_get("/api/weather", h_weather)
     r.add_get("/api/webdata", h_webdata)
     r.add_get("/api/custom-cards", h_custom_cards)
+    r.add_get("/api/trending", h_trending)
     r.add_get("/api/config", h_config)
     r.add_post("/api/home-apps", h_home_apps)
     r.add_get("/api/app-order", h_app_order_get)

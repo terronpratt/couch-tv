@@ -505,6 +505,9 @@ def _home(h):
     # "poster" shows the Night look's Keep watching as Classic poster tiles, more to a row (#192)
     if h.get("keep_watching_style") in ("card", "poster"):
         out["keep_watching_style"] = h["keep_watching_style"]
+    # true adds Trending on your apps to the end of that row (bridge/trending.py). Home settings win over it.
+    if isinstance(h.get("trending"), bool):
+        out["trending"] = h["trending"]
     # true puts an Inputs tile first in the dock (#154). Home settings win over it.
     if isinstance(h.get("input_tile"), bool):
         out["input_tile"] = h["input_tile"]
@@ -709,16 +712,17 @@ CUSTOM_CARDS = custom_cards.source((CONFIG.get("home") or {}).get("custom_cards"
 # Every button the TV home offers (QUICK_ALL in tv-home/web/app.js): an id missing here is dropped from
 # the bridge's copy of Home settings, and the TV takes that copy back, so the button vanished (g31).
 QUICK_IDS = ["sleep", "picture", "look", "soundscape", "screen_off", "input", "screensaver", "headphones", "tvsettings", "extend",
-             "bluetooth", "network", "reminder"]
+             "bluetooth", "network", "reminder", "controls"]
 
 
 def quick_for(tv_cfg):
     """The quick buttons for one TV, in order. No "quick" key: the sleep timer, plus the picture
-    switch on a TV that has a "picture" entry (how it was before the key existed)."""
+    switch on a TV that has a "picture" entry (how it was before the key existed), plus the Controls
+    panel's button on an LG (its own picture, sound and inputs are in the panel), last, in the corner."""
     q = tv_cfg.get("quick")
     if isinstance(q, list):
         return [x for x in dict.fromkeys(q) if x in QUICK_IDS]
-    return ["sleep"] + (["picture"] if tv_cfg.get("picture") else [])
+    return ["sleep"] + (["picture"] if tv_cfg.get("picture") else []) + (["controls"] if tv_cfg.get("kind") == "lg" else [])
 
 
 def picture_cfg(pic):

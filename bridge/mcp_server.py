@@ -292,7 +292,8 @@ def show_message(text: str, sender: str | None = None, seconds: int = 30, tv: st
     """Show a short message on the TV home (up to 280 characters, plain words, no links). It shows over
     the home for `seconds` (5 to 600) and in an Ask AI widget if the home has one. sender is the name
     shown above it (for example "Claude"); "Your AI" if left out. Works over the home computer and the
-    couch-tv TV app (docs/AI-AGENT.md)."""
+    couch-tv TV app (docs/AI-AGENT.md). On an LG with the bridge, it also shows as LG's own small pop-up
+    over Netflix or an HDMI input when couch-tv is not in front (the answer's "popup" says if it did)."""
     payload = {"text": text, "seconds": seconds}
     if sender:
         payload["from"] = sender

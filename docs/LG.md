@@ -247,7 +247,93 @@ ares tools) does anything, and Wake-on-LAN.
 | Turning the TV on from the phone | From Quick Start+ standby, yes. From fully off, only if the TV allows Wake-on-LAN (see "Turning it on") |
 | What is playing, a progress bar, screenshots, the Claude ask's "look at the screen" | No. LG gives none of these to the network remote |
 | Keep watching | From couch-tv's own history only (what you started through couch-tv) |
-| Picture mode switch, ADB tools, re-disabling the stock home | No (Android only) |
+| Messages over whatever is on | Yes, with the bridge: a message from your AI agent or Home Assistant (`POST /api/say/message`) shows as LG's own small pop-up over Netflix or an HDMI input (see "Pop-ups over other apps") |
+| LG's own controls in the Controls panel: inputs, picture mode, sound mode, sound out, Wi-Fi, AirPlay | Yes, with the bridge (see "LG's own controls in the Controls panel"); Wi-Fi and AirPlay also without it |
+| ADB tools, re-disabling the stock home | No (Android only) |
+
+## Pop-ups over other apps
+
+couch-tv's home can only show things while it is in front. Over Netflix, an HDMI input or LG's own home,
+the bridge uses LG's own pop-up instead (`ssap://system.notifications/createToast`, which the TV allowed
+when it accepted the remote). A message sent to `POST /api/say/message` (your AI agent's
+`show_message`, or Home Assistant, below) shows as `Sender: text` at the edge of the screen for a few
+seconds, without stopping what is playing. While couch-tv is in front the home shows the message itself,
+so there is no pop-up.
+
+- The answer says what happened in `popup`: `sent`, `home` (couch-tv is in front), `off`, `paused` (Do
+  not disturb), `tv_off` (the TV is off, or the bridge has no connection to it right now) or `failed`. A pop-up that does not show
+  never fails the message.
+- **Do not disturb** in the home's Controls panel (the gear tile) holds pop-ups for two hours, or until
+  pressed again (`POST /api/popups`, bridge/API.md).
+- `"popup": false` in the message keeps it on couch-tv's home only. `"popups": false` on the TV in
+  `config.json` turns pop-ups off for that TV.
+- It is plain text, no picture or link. LG decides how long it stays and how much text fits, so
+  `seconds` does not apply to it, and keep it short.
+- The bridge never opens a new connection for a pop-up, so it never makes the TV ask to accept the remote.
+- Seen on a real LG OLED65CX (webOS 5): the pop-up showed over an Apple TV on HDMI 2, with no new
+  question on the TV.
+
+From Home Assistant, a `rest_command` (add `Authorization: Bearer <pairing key>` when the bridge has one):
+
+```yaml
+rest_command:
+  tv_message:
+    url: "http://<bridge address>:5400/api/say/message?tv=<tv id>"
+    method: POST
+    content_type: "application/json"
+    payload: '{"text": "{{ text }}", "from": "Home"}'
+```
+
+Then any automation can call `rest_command.tv_message` with `text: "Washing is done"`.
+
+## LG's own controls in the Controls panel
+
+The **Controls** button at the top right (the sliders, next to the other quick buttons) opens a floating panel
+under it. The gear tile in the dock opens the same panel above the dock. On an LG it has LG's own controls
+next to couch-tv's (sleep timer, screen off, soundscape, Do not disturb, the look):
+
+| Control | What it does |
+|---|---|
+| Input | A list of the TV's inputs in the panel, with the device HDMI-CEC found behind each port ("HDMI 2, Apple TV"). OK switches straight to it |
+| Picture mode | A list of LG's picture modes in the panel. OK changes the mode for couch-tv and the apps. An HDMI input keeps its own mode: sent while the Apple TV was on HDMI 2, it changed nothing there |
+| Sound mode | A list of LG's sound modes (AI Sound Pro, Standard, Cinema, Clear Voice, Sports, Music, Game) |
+| Sound out | TV speakers, optical, HDMI ARC, Bluetooth or wired headphones. The one on now is ticked, and shows under the tile |
+| Wi-Fi | The network the TV is on, under the tile and as a list in the panel: its name, whether the internet works, the TV's address and the band. Its last row, Network settings, opens LG's own Connection settings to change the network |
+| AirPlay | LG's AirPlay & HomeKit settings (on or off, the code an iPhone asks for, HomeKit). The AirPlay itself starts from the iPhone or Mac |
+
+Back from a list returns to the panel's tiles; Back again closes it. The Controls button is on by default on an
+LG; Home settings, Quick buttons, turns it on or off and moves it.
+
+How it is done, because LG documents none of it:
+
+- **Inputs and sound out** go over LG's network remote (`tv/getExternalInputList`, `audio/getSoundOutput`,
+  `audio/changeSoundOutput`), and the sound out is read back.
+- **Picture and sound mode:** LG gives the network remote no way to change them, and on webOS 5 not even to
+  read them. The bridge does it the way the open-source LG libraries do (bscpylgtv, for one): a
+  notification with no words, whose close runs LG's settings call, closed at once. Nothing shows on screen.
+  Since the mode cannot be read, the list ticks the one couch-tv set last ("Last set from couch-tv"), not
+  what the TV is on.
+- **Wi-Fi** is read on the TV itself (`luna://com.webos.service.connectionmanager/getStatus`). LG lets an app
+  read the network it is on, but not the networks nearby or the signal (`wifi/findnetworks` and
+  `wifi/getstatus` are refused), so changing the network is in LG's own settings. Those open on Connection
+  (`com.palm.app.settings`, `{"target": "network"}`): LG's Wi-Fi page has no address of its own, and pressing
+  the remote's keys the rest of the way was tried and landed on the wrong page, because Settings remembers
+  where it was.
+- **AirPlay:** LG's own AirPlay app (`airplay`) has no screens of its own: it shows Apple's page that LG's AirPlay
+  service hands it with a one-time code, so opened by itself it is only the black screen an iPhone casts to.
+  The settings come from asking the service, `luna://airplay.service/showAirplayPage` (open to any app). Where
+  the TV says no, the tile opens Home Dashboard, where AirPlay is one press away.
+- **Screen Share** is not there: on the CX LG's Screen Share app closes as soon as it opens. Phones and
+  laptops can mirror to the TV without it.
+
+Seen on a real LG OLED65CX (webOS 5), each call made from the bridge's computer and watched on the TV:
+- Vivid and Filmmaker Mode, Standard and Cinema sound, TV speakers and optical.
+- Connection settings, and AirPlay & HomeKit settings through `showAirplayPage`.
+- The inputs list, with the Apple TV on HDMI 2, and switching to it from the panel.
+- The Wi-Fi status the TV gives an app (the network's name, the internet, the address, channel 149).
+
+LG's other mode names come from its settings and are not yet tried; a mode a TV does not have changes
+nothing. The bridge's side is `GET` and `POST /api/lg/controls` (bridge/API.md).
 
 ## Before you start
 

@@ -94,6 +94,8 @@ const context = {
   t: (k) => ({ video_card: 'Video', live_card: 'Live' }[k] || k),
   esc: (v) => String(v == null ? '' : v), slim: (u) => u, iconUrl: (pkg) => (pkg ? 'icon:' + pkg : null),
   renderPeople() {}, addCards() {}, kids: false, kidsOn: () => context.kids, idleAmbientActive: false, npVisible: () => false, gridKey: (a) => 'app:' + a.package,
+  // trending on your apps (off here): no tiles after the custom cards
+  TREND_SHOWN: [], trendList: () => [], extraCount: () => context.CARDS.length,
   whoIndex: () => 0, peopleCount: () => 1, scrollShelf() {},
   API: '', HOME: {}, ST: {}, TV: null, MOCK: false, LIGHTER: false, SUN_SYNC: false, LOOP: false, NIGHT: true, KW_POSTER: false, LOCAL_SPOTIFY: false, SPOTIFY: {}, appLogo: () => null, logoMark: (pkg, cls, h, w, err) => (pkg ? '<img class="' + cls + '" src="icon:' + pkg + '" alt="" data-err="' + err + '">' : ''), OLED: false, THEME: 'night',
   KEEP_MAX: 10, KW_ON: true, CARDS: [], SHELF_FOLLOW: false, lift: null, touched: true,
@@ -508,7 +510,7 @@ const tick = () => new Promise((r) => setImmediate(r));
   assert(/DOCK_BANNERS = NIGHT && !LOOP && /.test(source) && /if \(LOOP\) DOCK_MAC = false;/.test(source));
   assert(/function updateAmbientWeather\(\) \{\n\s*if \(LOOP\) \{ loopTick\(\); return; \}/.test(source), 'the clock tick and a new weather reading check the phase and the accent');
   assert(/if \(LOOP\) document\.querySelector\("\.top-left"\)\.appendChild\(\$\("np"\)\);[^\n]*\n\s*else if \(NIGHT\) \$\("np-slot"\)\.appendChild\(\$\("np"\)\);/.test(source), 'Now playing is a line at the top left; Night keeps its card');
-  assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on\);/.test(source), 'renderNp (Night look) as it was');
+  assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on && !extraCount\(\)\);/.test(source), 'renderNp (Night look) as it was, with custom cards and trending keeping the row');
   // app.css: the look's section, no filter in it, the scrim, the ring, the clock, the Lighter durations
   const secStart = css.indexOf('/* ================= The Loop look'), sec = css.slice(secStart, css.indexOf('html.shabbat-mode', secStart));   // the Shabbat rules after it are not the Loop look's
   assert(sec.length > 1000, 'app.css has the Loop section');
@@ -890,10 +892,25 @@ console.log('Loop look version tests passed.');
     const els2 = { date, quick: el('div'), qbtns: box(o.q), people: box(o.people || rect(0, 0, 0, 0)), np };
     const ctx = { LOOP: o.loop !== false, NIGHT: true, innerWidth: 1920, document: { documentElement: { dir: o.rtl ? 'rtl' : 'ltr' } }, $: (id) => els2[id] };
     vm.createContext(ctx);
-    vm.runInContext(part('  function fitDate() {', '  // Sun-synchronized'), ctx);
-    ctx.fitDate();
+    vm.runInContext(part('  function fitDateNow() {', '  // Sun-synchronized'), ctx);
+    ctx.fitDateNow();
     return [date.style.left || '', date.style.right || ''];
   };
+  // fitDate itself only books the next frame, once however often it is asked before then (measuring lays
+  // the page out, and the start asked eight times while it was still building it)
+  {
+    const frames = [], runs = [];
+    const ctx = { requestAnimationFrame: (f) => { frames.push(f); return frames.length; } };
+    vm.createContext(ctx);
+    vm.runInContext(part('  var fitDateFrame = 0;', '  function fitDateNow() {'), ctx);
+    ctx.fitDateNow = () => runs.push(1);
+    ctx.fitDate(); ctx.fitDate(); ctx.fitDate();
+    assert.deepStrictEqual([frames.length, runs.length], [1, 0], 'three asks, one frame booked, nothing measured yet');
+    frames[0]();
+    assert.strictEqual(runs.length, 1, 'the frame measures once');
+    ctx.fitDate();
+    assert.strictEqual(frames.length, 2, 'asked again after that frame: a new one');
+  }
   const DATE = rect(537, 72, 1384, 112), Q = rect(1760, 64, 1824, 128);
   assert.deepStrictEqual(run({ date: DATE, q: Q }), ['', ''], 'no song: centred');
   assert.deepStrictEqual(run({ date: DATE, q: Q, np: rect(96, 76, 661, 108) }), ['685px', '184px'],

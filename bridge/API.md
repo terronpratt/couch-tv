@@ -532,6 +532,23 @@ key is not set.
 {"ok": true, "cards": [{"title": "Solar today", "value": "18.4 kWh", "app": "com.example.solar"}]}
 ```
 
+### `GET /api/trending`
+Trending on your apps (`home.trending`, bridge/trending.py), for the end of the TV home's Keep watching
+row: up to 12 titles trending this week in the home's `country` on the apps this TV (`?tv=`) has, each
+with a free or subscription offer on one of them (rent and buy are left out). From JustWatch's public
+GraphQL in its trending order: the bridge asks for the country's top 100, unfiltered (JustWatch times
+out when a filter names 15 or more services), at most every 6 hours for every TV, and picks each TV's
+tiles from it on every request. Before the TV's app list is first read, every app the bridge knows
+counts. A kept list answers at once and a stale one is refreshed in the background; a failed ask
+keeps the last good list and asks again after 10 minutes. Play one with `POST /api/play`, its `title`
+and `service`.
+```json
+{"ok": true, "updated": "2030-01-01T09:00:00+00:00", "items": [
+  {"id": "trend:ts123", "title": "The Body", "year": 2026, "type": "tv", "service": "netflix",
+   "poster": "https://images.justwatch.com/poster/.../s592", "backdrop": "https://images.justwatch.com/backdrop/.../s1440",
+   "app": {"id": "netflix", "name": "Netflix", "package": "com.netflix.ninja"}}]}
+```
+
 ### `GET /api/webdata?src=news&id=abc`
 The relay for the TV home's web widgets (`tv-home/web/widget-web.js`, `bridge/webdata.py`): a news feed
 or a share price sends no CORS header, so the home asks here. `src` is `news` (`id` one of `abc`,
@@ -644,6 +661,38 @@ one card per show (its latest episode), newest first, at most 10, nothing older 
      "progress": null, "kind": "video", "live": false, "last_played": "2030-01-01T19:31:00Z",
      "source": "bridge", "video_id": "dQw4w9WgXcQ"}]}
   ```
+
+### `GET /api/popups` and `POST /api/popups`
+Do Not Disturb for an LG's own pop-ups over other apps (`POST /api/say/message`, docs/LG.md). The TV
+home's Controls panel uses it.
+```json
+{"minutes": 120}
+```
+Holds pop-ups for that many minutes, 1 to 600; `0` lets them through again. Kept in memory, so a bridge
+restart lets them through too. Both answer:
+```json
+{"ok": true, "supported": true, "paused_until": "2030-01-01T22:30:00+11:00"}
+```
+`supported` is false for a TV with no pop-ups (not an LG, or `"popups": false`), and the POST then answers 400.
+While paused, `/api/say/message` answers `"popup": "paused"`.
+
+### `GET /api/lg/controls` and `POST /api/lg/controls`
+An LG's own controls, for the TV home's Controls panel (docs/LG.md, "LG's own controls in the Controls panel"). GET answers:
+```json
+{"ok": true, "supported": true, "on": true, "sound_output": "tv_speaker",
+ "inputs": [{"id": "HDMI_2", "label": "HDMI 2", "port": 2, "connected": true, "devices": ["Apple TV"]}],
+ "picture_mode": "filmMaker", "sound_mode": null,
+ "picture_modes": ["vivid", "normal", "eco", "cinema", "sports", "game", "filmMaker", "expert1", "expert2"],
+ "sound_modes": ["aiSoundPlus", "standard", "movie", "news", "sports", "music", "game"],
+ "sound_outputs": ["tv_speaker", "external_optical", "external_arc", "bt_soundbar", "headphone"]}
+```
+`picture_mode` and `sound_mode` are the last ones couch-tv set (`null` before any): LG gives no way to read
+them. POST changes one, by LG's own name, and answers the same (without `inputs`):
+```json
+{"picture_mode": "vivid"}
+```
+or `{"sound_mode": "movie"}` or `{"sound_output": "external_optical"}`. A name not in the lists answers 400,
+an off TV 503, a TV that is not an LG 400 (`err_lg_controls_unsupported`).
 
 ### `POST /api/sleep` and `GET /api/sleep`
 Sleep timer, kept on the bridge so it still fires when the phone locks.
