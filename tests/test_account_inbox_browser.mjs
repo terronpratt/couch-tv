@@ -160,7 +160,7 @@ try {
   const focused = () => page.evaluate(() => (document.querySelector(".srow.focus") || {}).textContent || "");
   const rowsText = () => page.evaluate(() => (document.getElementById("set-rows") || {}).textContent || "");
   const toDesigns = async () => {
-    await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press("Enter", 500);
+    await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press("Enter", 500);
     for (let i = 0; i < 16 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press("ArrowDown", 150);
     await press("ArrowRight", 500);
   };

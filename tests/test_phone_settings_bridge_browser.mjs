@@ -60,7 +60,7 @@ try {
     await page.goto(MOCKHOME + "?mock=1" + q);
     await page.waitForFunction(() => window.tv && document.getElementById("settings"));
     await page.waitForTimeout(600);
-    await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press(page, "Enter", 700);
+    await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press(page, "Enter", 700);
     return page;
   }
   for (const [q, addr, what, init] of [
@@ -195,7 +195,7 @@ try {
   await until(() => get("/api/athome").then((j) => j.live), "the TV home hands its view to the computer");
   ok(true, "the TV home hands its At home view to the computer (live)");
   // Home settings on the real home: the QR from the computer
-  await tvPage.evaluate(() => window.tv.settingsKey()); await tvPage.waitForTimeout(300); await press(tvPage, "Enter", 1200);
+  await tvPage.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await tvPage.waitForTimeout(300); await press(tvPage, "Enter", 1200);
   await tvPage.waitForFunction(() => document.getElementById("set-phone").classList.contains("on"), null, { timeout: 8000 });
   const pc = await tvPage.evaluate(() => document.getElementById("set-phone-pc").textContent);
   ok(/^Or on a computer: [^ ]+:\d+\/setup, code \d{3} \d{3}$/.test(pc), "the real TV home shows the computer's QR and line: " + pc);
@@ -293,7 +293,7 @@ try {
   ok(true, "the line goes once the code is used");
   await ctx2.close();
   // the QR never keeps a used code (Fable 7), and Show a code on the TV never swaps the QR's code (Fable 3)
-  await tvPage.evaluate(() => window.tv.settingsKey()); await tvPage.waitForTimeout(300); await press(tvPage, "Enter", 1200);
+  await tvPage.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await tvPage.waitForTimeout(300); await press(tvPage, "Enter", 1200);
   await tvPage.waitForFunction(() => document.getElementById("set-phone").classList.contains("on"), null, { timeout: 8000 });
   const qrCode = () => tvPage.evaluate(() => document.getElementById("set-phone-pc").textContent.replace(/\D/g, "").slice(-6));
   const a1 = await qrCode();

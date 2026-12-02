@@ -120,7 +120,7 @@ try {
   ok(await page.evaluate(() => window.CouchTvWords.words("Hello there") === null), "other lines stay");
   // the real Home settings in German: the section and its rows
   await page.evaluate(() => window.I18N.set("pl"));
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300);
   await page.keyboard.press("Enter"); await page.waitForTimeout(800);
   await page.evaluate(() => window.tv.settingsMore()); await page.waitForTimeout(300);
   const secs = await page.evaluate(() => Array.from(document.querySelectorAll(".ssec")).map((x) => x.textContent.trim()));

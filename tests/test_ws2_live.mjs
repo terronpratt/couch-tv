@@ -215,7 +215,7 @@ async function holdOn(page, id) {
   return items;
 }
 async function homeSettingsRows(page) {
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(250); await press(page, "Enter", 500);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(250); await press(page, "Enter", 500);
   let found = false;
   for (let i = 0; i < 18 && !found; i++) { found = (await page.evaluate(() => document.getElementById("set-head").textContent)) === "Designs"; if (!found) await press(page, "ArrowDown", 110); }
   const rows = await page.evaluate(() => [...document.querySelectorAll("#set-rows .srow")].map((e) => e.textContent.trim()));

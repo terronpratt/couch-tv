@@ -77,7 +77,7 @@ async function home(q, opt = {}) {
 const press = async (page, k, wait) => { await page.keyboard.press(k); await page.waitForTimeout(wait || 140); };
 const cls = (page, c) => page.evaluate((x) => document.documentElement.classList.contains(x), c);
 async function openLook(page) {
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(250); await press(page, "Enter", 400);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(250); await press(page, "Enter", 400);
   const names = await page.evaluate(() => { window.tv.settingsMore(); return [...document.querySelectorAll("#set-secs .ssec")].map((e) => e.textContent.trim()); });
   const i = names.indexOf("Picture and sound");
   assert.ok(i >= 0, "Picture and sound in " + names.join(", "));
@@ -334,7 +334,7 @@ const box = (page, sel) => page.evaluate((s) => { const e = document.querySelect
   // and drawn: the held row in German and Hebrew
   for (const [lang, word] of [["de", "Aus, solange die leichte Startseite an ist"], ["he", "כבוי כל עוד הממשק הקל והמהיר מופעל"]]) {
     const p = await home("&look=night&lighter=1&lang=" + lang);
-    await p.evaluate(() => window.tv.settingsKey()); await p.waitForTimeout(250); await press(p, "Enter", 400);
+    await p.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await p.waitForTimeout(250); await press(p, "Enter", 400);
     const txt = await p.evaluate(() => { const secs = [...document.querySelectorAll("#set-secs .ssec")]; return secs.length; });
     // open the Look section (the second section) and look for the line
     const found = await p.evaluate(async (w) => {
