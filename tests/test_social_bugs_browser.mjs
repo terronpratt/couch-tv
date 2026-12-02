@@ -111,7 +111,7 @@ try {
   });
   async function openSection(page, re) {
     const { press } = keys(page);
-    await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press("Enter", 400);
+    await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press("Enter", 400);
     for (let i = 0; i < 16 && !(await page.evaluate((src) => new RegExp(src).test((document.querySelector(".ssec.focus") || {}).textContent || ""), re.source)); i++) await press("ArrowDown");
     await press("ArrowRight");
   }
@@ -270,7 +270,7 @@ try {
     page = await fresh({ userAgent: "Mozilla/5.0 (Linux; Android 14; MT9216 Build/UP1A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" });
     await open(page, "&look=night&lighter=off");
     await page.mouse.move(100, 100); await page.mouse.move(110, 110);
-    await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
+    await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
     const look = await page.evaluate(() => { const i = [...document.querySelectorAll("#set-secs > *")].findIndex((e) => /^Picture/.test(e.textContent)); return i; });
     const lookBox = await box("#set-secs > *", look);
     await page.mouse.move(lookBox.x, lookBox.y, { steps: 3 });

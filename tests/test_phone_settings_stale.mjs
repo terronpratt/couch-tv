@@ -42,7 +42,7 @@ async function openSettings() {
   await page.goto(HOME + "?mock=1&ontv=1");
   await page.waitForFunction(() => window.tv && document.getElementById("settings"));
   await page.waitForTimeout(1500);
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300);
   await page.keyboard.press("Enter"); await page.waitForTimeout(800);
   return page;
 }

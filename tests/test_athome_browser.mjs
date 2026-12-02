@@ -77,7 +77,7 @@ console.log("Running at home browser tests...");
   const page = await home([["note", 0, 0, 4, 4], ["list", 4, 0, 4, 4], ["wifi", 8, 0, 8, 4], ["guide", 0, 4, 4, 4], ["agenda", 4, 4, 8, 4]]);
   for (const k of ["note", "list", "wifi", "guide", "agenda"]) // (0.13.10) a widget waiting for its words shows its name, its line and Press OK to set it up (no phone page here)
   ok(/Write a note|Add a list|Add your guest Wi-Fi|Write your house guide|Add your calendar|Press OK to set it up|Set up on your phone/.test(await text(page, "w" + ["note", "list", "wifi", "guide", "agenda"].indexOf(k))), k + ": with nothing typed, the widget says what to do, never pretend words");
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press(page, "Enter", 300);   // the gear menu, then Home settings
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press(page, "Enter", 300);   // the gear menu, then Home settings
   await page.waitForTimeout(400);
   // down the sections to Couch TV Studio, into its rows, down to At home
   for (let i = 0; i < 14 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press(page, "ArrowDown");

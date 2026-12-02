@@ -535,7 +535,7 @@ async function tvPage(d, q, keep) {
 }
 const secs = (p) => p.evaluate(() => { window.tv.settingsMore(); return [...document.querySelectorAll("#set-secs .ssec")].map((e) => e.textContent.trim()); });
 const rowsText = (p) => p.evaluate(() => [...document.querySelectorAll("#set-rows .srow")].map((e) => e.textContent.trim()));
-async function openSettings(p) { await p.evaluate(() => window.tv.settingsKey()); await p.waitForTimeout(250); await press(p, "Enter", 500); }
+async function openSettings(p) { await p.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await p.waitForTimeout(250); await press(p, "Enter", 500); }
 // Back closes Home settings; five Backs within 4 s switch a design off (design.js), so wait that out
 async function closeSettings(p) { for (let k = 0; k < 6 && await p.evaluate(() => document.getElementById("settings").classList.contains("on")); k++) await press(p, "Escape", 250); await p.waitForTimeout(4200); }
 async function goSec(p, name) {

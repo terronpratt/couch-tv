@@ -91,7 +91,7 @@ ok(elsewhere.indexOf("/9j/4AAQ") < 0, "no photo in the people list, the pretend 
 ok(seen.every((u) => !/9j|Ruby|Bellingen|horse/.test(u)), "nothing of it went to a server");
 
 // Home settings, People: the photos in the rows and the mark
-await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press(page, "Enter", 400);
+await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press(page, "Enter", 400);
 for (let i = 0; i < 14 && !(await page.evaluate(() => /^This TV/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press(page, "ArrowDown");
 await press(page, "ArrowRight", 400);
 const rows = await page.evaluate(() => document.getElementById("set-rows").textContent);

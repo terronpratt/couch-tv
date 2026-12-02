@@ -90,14 +90,15 @@ try {
     await page.waitForFunction(() => window.tv && document.querySelector("#shelf"));
     await page.waitForTimeout(700);
     await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(400);
-    const rows = await page.evaluate(() => [...document.querySelectorAll("#gear-pop .grow")].map((r) => r.querySelector("b").textContent));
+    // Fork: the gear opens the Controls panel, a grid of tiles with Home settings in its bottom row (upstream: a list
+    // with Home settings first, and a "Scan a code" line under Phone remote, which a panel tile does not carry)
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#gear-pop .cc-i")].map((r) => r.querySelector("b").textContent));
     const label = withScreen ? "on-TV app" : "no phone remote screen";
-    ok(rows.length >= 2 && rows[0] === "Home settings", label + ": the gear menu opens (" + rows.join(", ") + ")");
+    ok(rows.length >= 2 && rows.includes("Home settings"), label + ": the gear menu opens (" + rows.join(", ") + ")");
     if (withScreen) {
       const i = rows.indexOf("Phone remote");
-      ok(i > 0, label + ": Phone remote is in the gear menu");
-      ok(/Scan a code/.test(await page.evaluate(() => document.querySelector("#gear-pop").textContent)), label + ": with what it is for");
-      for (let k = 0; k < i; k++) { await page.keyboard.press("ArrowDown"); await page.waitForTimeout(120); }
+      ok(i >= 0, label + ": Phone remote is in the gear menu");
+      ok(await page.evaluate(() => window.tv.gearFocus("phone")), label + ": its tile can take the focus");
       await page.keyboard.press("Enter"); await page.waitForTimeout(400);
       ok((await page.evaluate(() => window.phoneOpened)) === 1, label + ": OK on it opens the app's Phone remote screen");
       ok(!(await page.evaluate(() => document.querySelector("#gear-pop").classList.contains("on"))), label + ": the menu closes");

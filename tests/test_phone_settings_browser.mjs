@@ -108,7 +108,7 @@ async function settingsOpen(q) {
   await page.goto(HOME + "?mock=1" + q);
   await page.waitForFunction(() => window.tv && document.getElementById("settings"));
   await page.waitForTimeout(600);
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press(page, "Enter", 700);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press(page, "Enter", 700);
   return page;
 }
 {

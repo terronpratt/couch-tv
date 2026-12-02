@@ -77,7 +77,7 @@ try {
   const rowValue = (label) => page.evaluate((l) => { const r = [...document.querySelectorAll("#set-rows .srow")].find((x) => (x.querySelector("b") || {}).textContent === l); return r ? ((r.querySelector(".sv") || {}).textContent || "") : null; }, label);
   const toRow = async (re) => { for (let i = 0; i < 40; i++) { if (re.test(await focused())) return true; await press("ArrowDown", 120); } return false; };
   const toDesigns = async () => {
-    await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press("Enter", 400);   // the gear menu, then Home settings
+    await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press("Enter", 400);   // the gear menu, then Home settings
     for (let i = 0; i < 16 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press("ArrowDown");
     await press("ArrowRight");
   };

@@ -44,7 +44,7 @@ async function updates(kind) {
   await page.waitForTimeout(800);
   await page.evaluate(() => { const p = document.getElementById("gear-pop"); if (p && p.classList.contains("ask")) window.MOCK_UPDATER.auto(true); });
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
   for (let i = 0; i < 20 && !(await page.evaluate(() => /Updates/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) { await page.keyboard.press("ArrowDown"); await page.waitForTimeout(120); }
   await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300);
   return page;

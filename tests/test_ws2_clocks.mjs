@@ -188,7 +188,7 @@ TV = tvp;
 }
 // ---- Settings, More, Designs, Widgets on this home ----
 {
-  await tvp.evaluate(() => window.tv.settingsKey()); await tvp.waitForTimeout(250); await press(tvp, "Enter", 500);
+  await tvp.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await tvp.waitForTimeout(250); await press(tvp, "Enter", 500);
   await goSec(tvp, "Designs");
   const rows = (await rowsText(tvp)).join(" | ");
   for (const [, kind] of W12) ok(rows.includes(NAMES[kind] + ","), kind + ": in Home settings, Widgets on this home: " + rows.slice(0, 120), kind);
@@ -417,7 +417,7 @@ async function phoneTitles() {
   TV = tv2;
   const v = await tv2.evaluate(() => window.tv.atHomeRead().design.widgets.map((w) => w.key));
   ok(v.length === 9 && !v.some((k) => /^(c|wo|ti)\|/.test(k)), "taken off the design: not in the TV's list: " + v.join(","));
-  await tv2.evaluate(() => window.tv.settingsKey()); await tv2.waitForTimeout(250); await press(tv2, "Enter", 500);
+  await tv2.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await tv2.waitForTimeout(250); await press(tv2, "Enter", 500);
   await goSec(tv2, "Designs");
   const rows = (await rowsText(tv2)).join(" | ");
   ok(!rows.includes("Digital clock,") && !rows.includes("World clocks,") && !/Timer, /.test(rows) && rows.includes("Glass clock,"), "taken off: gone from Home settings, Widgets on this home: " + rows.slice(0, 200), "clock");

@@ -122,7 +122,7 @@ try {
     return false;
   };
   ok(await looks() === 10, "the count of 10 is kept across the restart");
-  await page.evaluate(() => window.tv.settingsKey()); await run(300); await press("Enter", 500);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await run(300); await press("Enter", 500);
   for (let i = 0; i < 16 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press("ArrowDown", 150);
   await press("ArrowRight", 500);
   ok(await toRow(/Make it yours/), "Make it yours can be reached in Settings, More, Designs");
@@ -132,7 +132,7 @@ try {
   await run(S20 * 45);
   ok(await asks() === b2 + 35 && await looks() === 45, "the card shown again goes on from what is left: 35 more, 45 in all for the life of the TV (" + (await asks() - b2) + ")");
   await press("Escape", 400);
-  await page.evaluate(() => window.tv.settingsKey()); await run(300); await press("Enter", 500);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await run(300); await press("Enter", 500);
   for (let i = 0; i < 16 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press("ArrowDown", 150);
   await press("ArrowRight", 500);
   await toRow(/Make it yours/);
@@ -158,7 +158,7 @@ try {
   await stopWith("Home", () => page.evaluate(() => window.tv.home()), true);
   await stopWith("an app in front", () => page.evaluate(() => window.tv.pause()), true);
   await stopWith("screen off", () => page.evaluate(() => window.tv.screenOff()), true);
-  await stopWith("the Settings key", () => page.evaluate(() => window.tv.settingsKey()), true);
+  await stopWith("the Settings key", () => page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }), true);
   // hidden, then back
   base = await cardOpen(); await run(S20 * 2 + 500);
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
@@ -222,7 +222,7 @@ try {
   await press("ArrowRight"); await press("Enter", 300);
   await run(S20 * 4);
   ok(!(await cardUp()), "not linked, Use Couch Original: no card by itself");
-  await page.evaluate(() => window.tv.settingsKey()); await run(300); await press("Enter", 500);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await run(300); await press("Enter", 500);
   for (let i = 0; i < 16 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press("ArrowDown", 150);
   await press("ArrowRight", 500);
   for (let i = 0; i < 60 && !(await page.evaluate(() => /Make it yours/.test((document.querySelector(".srow.focus") || {}).textContent || ""))); i++) await press("ArrowDown", 150);
@@ -256,7 +256,7 @@ try {
   await cardOpen();
   await press("Escape", 300);
   await run(31000);
-  await page.evaluate(() => window.tv.settingsKey()); await run(300); await press("Enter", 500);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await run(300); await press("Enter", 500);
   const first = await page.evaluate(() => { const r = document.querySelector("#set-rows .srow"); return r ? r.textContent : ""; });
   ok(/Get my new design/.test(first), "it is the first row of Home settings on a linked TV (" + first.slice(0, 50) + ")");
   await press("ArrowRight", 400);

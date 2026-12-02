@@ -93,7 +93,7 @@ console.log("Running integrations browser tests...");
 {
   const page = await home("&hasetup=1", [["controls", { label: "Lights" }]]);
   ok(await page.evaluate(() => window.smartHome.setup.can() && !window.smartHome.enabled()), "nothing set up yet, and the TV can set it up");
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press(page, "Enter", 400);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press(page, "Enter", 400);
   for (let i = 0; i < 14 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press(page, "ArrowDown");
   await press(page, "ArrowRight");
   const toRow = async (re) => { for (let i = 0; i < 60; i++) { const t = await page.evaluate(() => (document.querySelector(".srow.focus") || {}).textContent || ""); if (re.test(t)) return true; await press(page, "ArrowDown", 100); } return false; };
@@ -135,7 +135,7 @@ console.log("Running integrations browser tests...");
 // 3. smart home set up from a phone (the launcher's HaPage.phone): one QR code and one short line
 {
   const page = await home("&hasetup=phone", [["controls", { label: "Lights" }]]);
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300); await press(page, "Enter", 400);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300); await press(page, "Enter", 400);
   for (let i = 0; i < 14 && !(await page.evaluate(() => /Designs/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) await press(page, "ArrowDown");
   await press(page, "ArrowRight");
   const toRow = async (re) => { for (let i = 0; i < 60; i++) { const t = await page.evaluate(() => (document.querySelector(".srow.focus") || {}).textContent || ""); if (re.test(t)) return true; await press(page, "ArrowDown", 100); } return false; };

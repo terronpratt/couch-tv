@@ -36,7 +36,7 @@ try {
   await page.waitForFunction(() => window.tv && document.getElementById("settings"));
   await page.waitForTimeout(1500);
   ok((await page.evaluate(() => typeof window.tv.phoneLink)) === "function", "tv.phoneLink exists for the app to call");
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300);
   await page.keyboard.press("Enter"); await page.waitForTimeout(900);
   const line = () => page.evaluate(() => ({ on: document.getElementById("set-phone").classList.contains("on"), pc: document.getElementById("set-phone-pc").textContent }));
   let l = await line();

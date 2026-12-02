@@ -114,7 +114,7 @@ for (const c of CASES) {
   }
   if (c.kind === "commute") {
     // Settings, More, Designs: the Commute rows, with the TV's own places, said to stay on the TV
-    await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300);
+    await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300);
     await press(page, "Enter", 400);
     let found = false;
     for (let i = 0; i < 16 && !found; i++) { found = (await page.evaluate(() => document.getElementById("set-head").textContent)) === "Designs"; if (!found) await press(page, "ArrowDown", 120); }

@@ -59,7 +59,7 @@ async function open(query, tvos, settings) {
   return page;
 }
 async function lookRows(page) {
-  await page.evaluate(() => window.tv.settingsKey()); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.tv.settingsKey(); if (window.tv.gearFocus) window.tv.gearFocus("home"); }); await page.waitForTimeout(300);
   await page.keyboard.press("Enter"); await page.waitForTimeout(400);
   for (let i = 0; i < 16 && !(await page.evaluate(() => /^Picture/.test((document.querySelector(".ssec.focus") || {}).textContent || ""))); i++) {
     await page.keyboard.press("ArrowDown"); await page.waitForTimeout(120);

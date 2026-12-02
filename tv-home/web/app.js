@@ -11472,6 +11472,14 @@
     noDream: function () { note(t("no_dream")); },
     // the remote's Settings/gear key, caught by the launcher natively (MainActivity.dispatchKeyEvent)
     settingsKey: function () { blip(0, 0); settingsKey(); },
+    // Fork (tests): move the open Controls panel's focus to a tile by id ("home" is Home settings), so upstream's
+    // "gear, then OK opens Home settings" steps still work with the panel opening on its first control tile
+    gearFocus: function (id) {
+      if (zone !== "gear" || ccSub) return false;
+      var i = gearItems().map(function (it) { return it.id; }).indexOf(id);
+      if (i < 0) return false;
+      gi = i; renderGear(); return true;
+    },
     settingsMore: function () { SET.more = true; if (zone === "settings") renderSettings(); },   // tests: open More so every section is in the list
     // the phone code changed (HomeActivity, Auth.onPin): the QR and computer line draw the new one
     phoneLink: function () { PHONE_QR.url = ""; phoneQr(); if (typeof CouchDesign !== "undefined" && CouchDesign.nav && CouchDesign.nav.phoneAgain) CouchDesign.nav.phoneAgain(); },
