@@ -438,6 +438,8 @@ def main():
         skip.append("*@2x.*")    # home.hi_res false: the 4K copies are never shown, so leave them out
     shutil.copytree(WEB, stage, ignore=web_ignore(*skip))
     for name in os.listdir(os.path.join(HERE, "app")):
+        if ".bak" in name:
+            continue
         shutil.copy(os.path.join(HERE, "app", name), stage)
     os.makedirs(os.path.join(stage, "logos"))
     logos = set()
