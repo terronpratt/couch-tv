@@ -3483,7 +3483,7 @@
       $("shelf-section").classList.toggle("empty", !anyone && !on && !extraCount());   // custom cards and trending keep it too, as renderShelf has it
       $("shelf-section").classList.toggle("kw-empty", !anyone);
       $("np-slot").classList.toggle("on", on);
-      if (KW_ON && !data.shows.length && !CARDS.length) {   // renderShelf's empty line, never over custom cards
+      if (KW_ON && !data.shows.length && !extraCount()) {   // renderShelf's empty line, never over custom cards or trending
         var track = $("shelf");
         if (track) {
           var name = (PEOPLE[whoIndex()] && PEOPLE[whoIndex()].name) || "";
@@ -3493,12 +3493,13 @@
       var stEl = $("shelf-title");
       if (stEl) {
         var headMode = SPOTIFY.separate_row === false || SPOTIFY.separate_row === "kw" ? "kw" : (SPOTIFY.separate_row === "none" ? "none" : "np");
+        var kwText = rowTitle();   // as renderShelf has it: Recently on, custom cards or Trending when that is all there is
         if (on && headMode === "none") {
-          stEl.textContent = anyone ? t("keep_watching") : "";
+          stEl.textContent = anyone ? kwText : "";
         } else if (on && headMode === "np") {
-          stEl.textContent = anyone ? (t("np_head") + " · " + t("keep_watching")) : t("np_head");
+          stEl.textContent = anyone ? (t("np_head") + " · " + kwText) : t("np_head");
         } else {
-          stEl.textContent = t("keep_watching");
+          stEl.textContent = kwText;
         }
       }
     }
@@ -5089,9 +5090,7 @@
     $("shelf-section").classList.toggle("empty", !anyone && !(NIGHT && !LOOP && npVisible()) && !extraCount());
     // custom cards and trending keep the row (and its heading) even with Keep watching switched off
     document.documentElement.classList.toggle("kw-off", !KW_ON && !extraCount());
-    var following = followName();
-    var kwText = following ? t("recently_on", { app: following }) :
-      t(data.shows.length ? "keep_watching" : CARDS.length ? "custom_cards" : TREND_SHOWN.length ? "trending" : "keep_watching");
+    var kwText = rowTitle();
     var headMode = SPOTIFY.separate_row === false || SPOTIFY.separate_row === "kw" ? "kw" : (SPOTIFY.separate_row === "none" ? "none" : "np");
     if (NIGHT && npVisible() && headMode === "none") {
       $("shelf-title").textContent = rowHasCards() ? kwText : "";
@@ -5113,6 +5112,13 @@
     track.innerHTML = data.shows.map(showTile).join("");
     shelfEls = Array.prototype.slice.call(track.children);
     addCards(track);
+  }
+
+  // The row's heading: the app the row follows, else Keep watching, else what the row holds instead
+  function rowTitle() {
+    var following = followName();
+    return following ? t("recently_on", { app: following }) :
+      t(data.shows.length ? "keep_watching" : CARDS.length ? "custom_cards" : TREND_SHOWN.length ? "trending" : "keep_watching");
   }
 
   // One card of the row, in the look on screen; Keep watching and trending (addCards) draw the same way
