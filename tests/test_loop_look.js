@@ -888,10 +888,25 @@ console.log('Loop look version tests passed.');
     const els2 = { date, quick: el('div'), qbtns: box(o.q), people: box(o.people || rect(0, 0, 0, 0)), np };
     const ctx = { LOOP: o.loop !== false, NIGHT: true, innerWidth: 1920, document: { documentElement: { dir: o.rtl ? 'rtl' : 'ltr' } }, $: (id) => els2[id] };
     vm.createContext(ctx);
-    vm.runInContext(part('  function fitDate() {', '  // Sun-synchronized'), ctx);
-    ctx.fitDate();
+    vm.runInContext(part('  function fitDateNow() {', '  // Sun-synchronized'), ctx);
+    ctx.fitDateNow();
     return [date.style.left || '', date.style.right || ''];
   };
+  // fitDate itself only books the next frame, once however often it is asked before then (measuring lays
+  // the page out, and the start asked eight times while it was still building it)
+  {
+    const frames = [], runs = [];
+    const ctx = { requestAnimationFrame: (f) => { frames.push(f); return frames.length; } };
+    vm.createContext(ctx);
+    vm.runInContext(part('  var fitDateFrame = 0;', '  function fitDateNow() {'), ctx);
+    ctx.fitDateNow = () => runs.push(1);
+    ctx.fitDate(); ctx.fitDate(); ctx.fitDate();
+    assert.deepStrictEqual([frames.length, runs.length], [1, 0], 'three asks, one frame booked, nothing measured yet');
+    frames[0]();
+    assert.strictEqual(runs.length, 1, 'the frame measures once');
+    ctx.fitDate();
+    assert.strictEqual(frames.length, 2, 'asked again after that frame: a new one');
+  }
   const DATE = rect(537, 72, 1384, 112), Q = rect(1760, 64, 1824, 128);
   assert.deepStrictEqual(run({ date: DATE, q: Q }), ['', ''], 'no song: centred');
   assert.deepStrictEqual(run({ date: DATE, q: Q, np: rect(96, 76, 661, 108) }), ['685px', '184px'],

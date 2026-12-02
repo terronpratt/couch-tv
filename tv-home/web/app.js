@@ -270,14 +270,24 @@
   unsettle();
   // WebViews before Chrome 84 (still on many Android 9 TVs) skip gap in a flex box, so icons touch
   // their words and rows touch each other. html.no-flex-gap lets app.css put margins in instead (#26).
+  // The test makes the TV lay out the half-built page there and then (about 0.1 s on an LG CX), and
+  // its answer only changes with the browser, so it is kept per browser and asked again after an update.
   (function () {
-    var d = document.createElement("div");
-    d.style.cssText = "display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden";
-    d.appendChild(document.createElement("div"));
-    d.appendChild(document.createElement("div"));
-    document.documentElement.appendChild(d);
-    var ok = d.scrollHeight === 1;
-    d.parentNode.removeChild(d);
+    var ua = navigator.userAgent, ok = null;
+    try {
+      var kept = JSON.parse(localStorage.getItem("tvhome.flexgap") || "null");
+      if (kept && kept.ua === ua && typeof kept.ok === "boolean") ok = kept.ok;
+    } catch (e) {}
+    if (ok === null) {
+      var d = document.createElement("div");
+      d.style.cssText = "display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden";
+      d.appendChild(document.createElement("div"));
+      d.appendChild(document.createElement("div"));
+      document.documentElement.appendChild(d);
+      ok = d.scrollHeight === 1;
+      d.parentNode.removeChild(d);
+      try { localStorage.setItem("tvhome.flexgap", JSON.stringify({ ua: ua, ok: ok })); } catch (e) {}
+    }
     document.documentElement.classList.toggle("no-flex-gap", !ok);
   })();
   // WebViews before Chrome 57 (a Mi TV 4A on Android 6 ships Chrome 56) have no CSS grid at all, and
@@ -1168,39 +1178,68 @@
     image.src = url;
   }
 
+  // The digits change at once; their glass is lined up on the next frame, for every scene's clocks
+  // together: all the places are read first, then all the fills are set, so the page is laid out once.
+  // Reading each clock's place straight after writing it laid the page out once per clock (twice at the
+  // start, each with the half-built page). The frame runs this before it draws, so no frame shows a
+  // clock with an unaligned fill.
+  var clockAlign = [], clockAlignFrame = 0;
   function drawClocks(el, s, hm) {
     if (!hm) return;
     el.dataset.hm = hm;
     var cs = el.querySelectorAll(".gclock");
     var digits = hm + secondsMarkup(new Date());
     for (var k = 0; k < cs.length; k++) {
-      var c = cs[k];
-      c.innerHTML = '<span class="edge">' + digits + '</span><span class="fill">' + digits + '</span><span class="sheen">' + digits + '</span><span class="rim">' + digits + "</span>";
-      var f = c.querySelector(".fill"), ex = c.offsetLeft + f.offsetLeft, ey = c.offsetTop + f.offsetTop;
+      cs[k].innerHTML = '<span class="edge">' + digits + '</span><span class="fill">' + digits + '</span><span class="sheen">' + digits + '</span><span class="rim">' + digits + "</span>";
+    }
+    clockAlign = clockAlign.filter(function (job) { return job.el !== el; });
+    clockAlign.push({ el: el, s: s });
+    if (!clockAlignFrame) clockAlignFrame = requestAnimationFrame(alignClocks);
+  }
+  function alignClocks() {
+    clockAlignFrame = 0;
+    var jobs = clockAlign;
+    clockAlign = [];
+    var places = [];
+    jobs.forEach(function (job) {   // read
+      // its scene was rebuilt meanwhile, or gave its pictures back (unreadyScene): no fill to load again
+      if (!document.documentElement.contains(job.el) || !job.el.classList.contains("ready")) return;
+      var cs = job.el.querySelectorAll(".gclock");
+      for (var k = 0; k < cs.length; k++) {
+        var c = cs[k], f = c.querySelector(".fill");
+        if (!f) continue;
+        places.push({ s: job.s, c: c, f: f, ex: c.offsetLeft + f.offsetLeft, ey: c.offsetTop + f.offsetTop,
+          cx: c.offsetLeft + c.offsetWidth / 2, cy: c.offsetTop + c.offsetHeight / 2 });
+      }
+      if (job.s.water && cs.length > 1) places.push({ water: job.s.water, cs: cs, top: cs[0].offsetTop, height: cs[0].offsetHeight });
+    });
+    places.forEach(function (p) {   // write
+      if (p.water) {   // above the waterline sharp, below it the blurred reflection
+        // The digits hang below the clock's box (its line height is tight), so the clips reach past
+        // the box on the open sides; a plain inset cut the bottom of the numbers off .
+        var line = innerHeight * p.water - p.top, out = "-50%";
+        p.cs[0].style.clipPath = "inset(" + out + " " + out + " " + (p.height - line) + "px " + out + ")";
+        p.cs[1].style.clipPath = "inset(" + line + "px " + out + " " + out + " " + out + ")";
+        return;
+      }
+      var s = p.s, f = p.f;
       if (CLOCK_LIQUID) {
         // Liquid glass (#25): the sharp photo seen through the digits, magnified LENS times about
         // the clock's middle, the way a thick clear glass bends what is behind it. Clear amounts
         // 1 and 2 use the frosted copy instead, so the glass reads as frosted.
-        var cx = c.offsetLeft + c.offsetWidth / 2, cy = c.offsetTop + c.offsetHeight / 2, LENS = 1.07;
+        var LENS = 1.07;
         var frost = GLASS_AMT <= 2 && s.glass && !s.src;
         f.style.backgroundImage = s.src ? cssUrl(s.src) : "url(backgrounds/" + s.photo + (frost ? "-glass" : "") + ".jpg)";
         f.style.backgroundSize = LENS * 100 + "vw " + LENS * 100 + "vh";
-        f.style.backgroundPosition = (-ex - (LENS - 1) * cx) + "px " + (-ey - (LENS - 1) * cy) + "px";
+        f.style.backgroundPosition = (-p.ex - (LENS - 1) * p.cx) + "px " + (-p.ey - (LENS - 1) * p.cy) + "px";
       } else {
         f.style.backgroundImage = s.src ? cssUrl(s.src) : "url(backgrounds/" + s.photo + (s.glass ? "-glass" : "") + ".jpg)";
-        f.style.backgroundPosition = -ex + "px " + -ey + "px";
+        f.style.backgroundPosition = -p.ex + "px " + -p.ey + "px";
       }
       // a design moves and sizes the clock and may set its own background: design.js lines the
       // glass up again from where the digits really are
-      if (typeof CouchDesign !== "undefined" && CouchDesign.on()) CouchDesign.fill(c, f, s, CLOCK_LIQUID);
-    }
-    if (s.water) {   // above the waterline sharp, below it the blurred reflection
-      // The digits hang below the clock's box (its line height is tight), so the clips reach past
-      // the box on the open sides; a plain inset cut the bottom of the numbers off .
-      var line = innerHeight * s.water - cs[0].offsetTop, out = "-50%";
-      cs[0].style.clipPath = "inset(" + out + " " + out + " " + (cs[0].offsetHeight - line) + "px " + out + ")";
-      cs[1].style.clipPath = "inset(" + line + "px " + out + " " + out + " " + out + ")";
-    }
+      if (typeof CouchDesign !== "undefined" && CouchDesign.on()) CouchDesign.fill(p.c, f, s, CLOCK_LIQUID);
+    });
   }
 
   function glassClock(hm) {
@@ -1744,7 +1783,14 @@
   // Night: the date line sits centred above the clock, between the people switch and the quick
   // buttons. Longer words (Spanish, a running sleep timer, four buttons) can reach them, so it makes
   // room: first it centres in the space left, then drops the weather's words, then the weather.
+  // Measuring makes the TV lay the page out there and then, and the start asked eight times while it was
+  // still building the page (about 0.3 s on an LG CX), so it waits for the next frame, once however
+  // often it is asked: the frame lays the page out anyway, and the date moves before it is drawn.
+  var fitDateFrame = 0;
   function fitDate() {
+    if (!fitDateFrame) fitDateFrame = requestAnimationFrame(function () { fitDateFrame = 0; fitDateNow(); });
+  }
+  function fitDateNow() {
     var d = $("date"), line = d.firstChild;
     if (!NIGHT || !line || !line.getBoundingClientRect) return;
     d.style.left = ""; d.style.right = "";
