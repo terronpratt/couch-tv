@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.join(ROOT, "bridge"))
 
 import apps  # noqa: E402
 import config  # noqa: E402
+import languages  # noqa: E402  (lg/languages.py)
 
 WEB = os.path.join(ROOT, "tv-home", "web")
 LOGOS = os.path.join(ROOT, "remote", "src", "app-logos")
@@ -437,6 +438,7 @@ def main():
     if (config.HOME or {}).get("hi_res") is False:
         skip.append("*@2x.*")    # home.hi_res false: the 4K copies are never shown, so leave them out
     shutil.copytree(WEB, stage, ignore=web_ignore(*skip))
+    languages.trim(stage, config.CONFIG.get("home"))   # home.lg_languages: only those languages' words
     for name in os.listdir(os.path.join(HERE, "app")):
         if ".bak" in name:
             continue
