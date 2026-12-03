@@ -51,7 +51,11 @@ Needs the bridge running on a computer that stays on (README, option B), on the 
    Apple TV shows. Or, with the bridge running, `POST /api/appletv/pair` with `{}`, then with `{"pin": "1234"}`.
 4. Start the bridge. The phone remote now shows the Apple TV.
 
-Give the Apple TV a fixed address in your router so it never moves.
+Give the Apple TV a fixed address in your router so it never moves. The port can still change when the Apple
+TV restarts (49157 one day, 49153 the next): when the bridge gets no answer on it, it asks the network where
+the Apple TV is now, at most once a minute, and carries on there. It logs "found on the network at ...".
+`config.json` keeps the old port, so after a bridge restart the first minute may pass before it finds the
+new one; set the new port there to skip that.
 
 ## The home app: Couch TV
 
@@ -290,6 +294,7 @@ Couch TV draws couch-tv Studio designs (from 0.13.4). It builds with Xcode and r
   config.json), shows the design small and asks "Use this design?". Nothing of it shows until you pick Yes. It is
   kept on the Apple TV, so it is still there after a restart, and it wins over the one in config.json.
 - **Plain home** in the same place goes back to the usual Couch TV home. **Design** turns the design back on.
+- **Changing a widget:** the Apple TV has no Hold OK menu, and the phone page cannot reach the design kept on it, so change the widget in couch-tv Studio and send the design again.
 
 What shows:
 

@@ -37,11 +37,13 @@ const context = {
   document: { documentElement: el(), createElement: el },
   $: (id) => els[id],
   t: (k, v) => (k === 'recently_on' ? 'Recently on ' + v.app : k),
-  esc: (v) => String(v == null ? '' : v), slim: (u) => u, iconUrl: () => '',
-  renderPeople() {}, addCards() {}, kidsOn: () => false, npVisible: () => false, gridKey: (a) => 'app:' + a.package,
+  esc: (v) => String(v == null ? '' : v), slim: (u) => u, iconUrl: () => '', logoMark: () => '',
+  renderPeople() {}, addCards() {}, kidsOn: () => false,
+  // trending on your apps (off here): no tiles after the custom cards
+  TREND_SHOWN: [], trendList: () => [], extraCount: () => context.CARDS.length, npVisible: () => false, gridKey: (a) => 'app:' + a.package,
   whoIndex: () => 0, peopleCount: () => 1,
   scrollCalls: 0, scrollShelf() { context.scrollCalls++; },
-  KEEP_MAX: 10, KW_ON: true, NIGHT: false, CARDS: [], SHELF_FOLLOW: true, lift: null, touched: true,
+  KEEP_MAX: 10, KW_ON: true, NIGHT: false, SPOTIFY: {}, CARDS: [], SHELF_FOLLOW: true, lift: null, touched: true,
   PEOPLE: [{ id: 'p1', name: 'Person 1' }], who: 'p1',
   data: { shows: [], showsBy: { p1: [] }, videosBy: { p1: [] }, apps: [] },
   zone: 'grid', s: 0, g: 0, shelfEls: [], gridItems: [],
@@ -56,7 +58,7 @@ function part(from, to) {
 vm.runInContext(part('  var followPkg = null', '  // ---------------- custom cards'), context);
 vm.runInContext(part('  function subtitle(it) {', '  function peopleCount()'), context);
 vm.runInContext(part('  var FOCUS_KEY = ', '  function goHome()'), context);
-// shelfReach (restoreFocus asks it), with designHides: no couch-tv Studio design here, so nothing is hidden
+// shelfReach (restoreFocus asks it), with designHides: no Couch TV Studio design here, so nothing is hidden
 vm.runInContext(part('  function designHides(part)', '  function picLabel()'), context);
 
 const FIRE_YOUTUBE = 'com.amazon.firetv.youtube', NETFLIX = 'com.netflix.ninja', DISNEY = 'com.disney.disneyplus';
@@ -83,7 +85,7 @@ assert.strictEqual(title(), 'Recently on YouTube');
 assert(!hidden(), 'the row is on screen: the videos count, not only showsBy');
 assert.strictEqual(context.shelfEls.length, 2);
 assert(context.rowHasCards(), 'rowHasCards sees the videos');
-assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on\);/.test(source), 'renderNp (Night look) hides the row on the same answer');
+assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on && !extraCount\(\)\);/.test(source), 'renderNp (Night look) hides the row on the same answer (custom cards and trending keep it)');
 assert.strictEqual(context.subtitle(context.data.shows[0]), 'YouTube  ·  video_card', 'a video card says Video, no season or episode');
 // the same tile again: nothing to do
 assert.strictEqual(context.followSync(), false);
@@ -199,12 +201,12 @@ assert(/JSON\.stringify\(\{ showsBy: data\.showsBy, videosBy: data\.videosBy,/.t
 assert(/if \(arg\("follow"\)\) cfg\.home\.shelf_follows_app/.test(mock), 'mock.js has the follow preset');
 assert(/videos: videos/.test(mock), 'mock.js sends videos with /api/continue');
 
-// all 16 languages have the strings, and every recently_on keeps its {app}
+// all 17 languages have the strings, and every recently_on keeps its {app}
 ['shelf_follow', 'shelf_follow_sub', 'recently_on', 'video_card'].forEach(function (k) {
   const count = (i18n.match(new RegExp('\\b' + k + ':', 'g')) || []).length;
-  assert.strictEqual(count, 16, `${k} must exist in all 16 languages (found ${count})`);
+  assert.strictEqual(count, 17, `${k} must exist in all 17 languages (found ${count})`);
 });
 const ro = i18n.match(/recently_on: "[^"]*"/g) || [];
-assert.strictEqual(ro.length, 16, 'recently_on in 16 languages');
+assert.strictEqual(ro.length, 17, 'recently_on in 17 languages');
 ro.forEach(function (l) { assert(l.includes('{app}'), 'recently_on keeps {app}: ' + l); });
 console.log('Keep watching follows the app tests passed.');

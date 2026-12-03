@@ -2,11 +2,141 @@
 
 Everything that changed in couch-tv, newest first.
 
-The newest release is **0.13.8**. The TV apps come from [the Releases page](https://github.com/Seagey/couch-tv/releases). The bridge, and with option B the home's own screen, run from your copy of this repo, so `git pull` brings their changes.
+The newest release is **0.13.20**. The TV apps come from [the Releases page](https://github.com/Seagey/couch-tv/releases). The bridge, and with option B the home's own screen, run from your copy of this repo, so `git pull` brings their changes.
+
+## December 2026
+
+### 2 December 2026: release 0.13.20, add your smart home without setting up a TV again, a music screen and safer taps
+
+The link `couchtv://smart` opens Couch TV Setup straight on the Smart home step, for a person whose TVs are already set up. Add `?kind=ha`, `airtouch`, `hue`, `pool` or `matter` to open that card first. Setup looks for no TV and installs nothing. If Setup is not signed in it asks you to sign in, then goes back to Smart home. When Home Assistant already gives you air con, the step says so and does not ask for AirTouch.
+
+Also in this release: the TV's own music card can open a full screen music view, the Spotify row layout only comes in while its card is on screen and its clock keeps its place, a tap never presses a button that resets, erases or removes something on the TV, `home.digits` shows Arabic-Indic digits, the Roku sideload signs in before it uploads, and Troubleshooting explains Android 14 restricted settings switching the home watch off.
 
 ## November 2026
 
-### 20 November 2026: Hisense Google TV comes back on couch-tv after a restart (option C, next release)
+### 29 November 2026: release 0.13.19, space inside widgets, a clearer computer route, sharper logos
+
+Each widget can be Snug, Normal or Airy inside. The 45 widgets that said "set up on the TV" now say where to set them up on a computer. The Classic badge and the Loop look have sharp vector logos, the Apple TV icon is redrawn, and the TV settings start on the main content with Get my new design first. The AI help pages and rules point at the couch-tv files on GitHub only. Also the phone remote keeps its TV, the fog scene clock and glass icons are fixed, and Samsung opens Home inputs tiles in the app.
+
+### 28 November 2026: release 0.13.18, the Windows download of Couch TV Setup is back
+
+0.13.17 went out without its Couch TV Setup downloads because the automatic Windows check failed on seven tests that assumed Mac and Linux file modes and paths. 0.13.18 fixes the tests, so the Mac and Windows downloads of Couch TV Setup are on [the Releases page](https://github.com/Seagey/couch-tv/releases) again. The apps on the TV are the same as 0.13.17, with the same key.
+
+### 28 November 2026: release 0.13.17, your account's home on the TV, a smart home step, a pool widget, Fast TV looks and every widget at any size
+
+0.13.17 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.16, so a TV on 0.13.16, 0.13.15 or 0.13.14 updates as normal. Other Android TVs: Home settings, Updates, check now.
+
+- **Send arrives with your details:** a design sent to a trusted TV lands with your people, places, photos and keys in place. A TV that is not trusted gets none of the private parts.
+- **A Smart home step in Couch TV Setup:** Home Assistant, Hue, AirTouch and Matter, with each room's TV seeing only its own room. Locks, alarms, garage doors and gates never show on a TV.
+- **A pool widget and AirPlay speaker groups.**
+- **Fast TV, Paper and Ink:** two plain colour looks for slower TVs.
+- **New looks and every widget at any size.**
+- **Also in this release:** Shabbat times and look (PR #350), Samsung app icons by name (PRs #343 to #346), a TCL waking from standby (PR #338), Korean (PR #341) and lighter loading of each TV kind's libraries (PR #339).
+
+### 27 November 2026: release 0.13.16, linking inside Couch TV Setup with no codes, finished sends, sharp icons and slimmer TV settings
+
+0.13.16 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.15, so a TV on 0.13.15, 0.13.14 or 0.13.13 updates as normal. Other Android TVs: Home settings, Updates, check now.
+
+- **Link inside Couch TV Setup, no codes:** sign in on the Setup screen, press Yes, and the TV is linked. A link on the same network as your TV, from a Setup you have already trusted, needs only one tap.
+- **Send arrives finished:** a design you send to a trusted TV lands complete, with the people, photos, town and Wi-Fi your account holds, and no extra steps on the TV.
+- **Sharp app icons:** the app icons are drawn at 512 px, so they stay crisp on a big screen.
+- **Slimmer TV settings:** the settings screen is titled Settings and shows fewer rows, with the rest under More.
+- **Clearer Mac download help:** the picture guide shows what the Mac says when it checks Couch TV Setup, and which button to press.
+- **Speed check:** the speed check button is hidden for now.
+
+### 25 November 2026: release 0.13.15, a redesigned Couch TV Setup that links your TV to your account, Tidy up your TV, and Make it yours
+
+0.13.15 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.14, so a TV on 0.13.14, 0.13.13 or 0.13.12 updates as normal. Other Android TVs: Home settings, Updates, check now.
+
+- **Couch TV Setup, new look and name:** it finds more TVs, shows the TVs set up in the session, and keeps working with a Helper that is older than 0.13.15.
+- **Links the TV to your account, after asking whose account it is:** nothing is used until you press Yes, and the TV is called linked only when it said it took the link.
+- **Tidy up your TV (optional):** fewer ads, shorter menu animations, a smoothness check, undo, and Stop idle screen adverts that reads back what the TV says and covers Android TV's Backdrop screen.
+- **Make it yours:** a new TV opens on a card that fetches your design; Get my new design is the first row of Home settings on a linked TV.
+
+### 24 November 2026: release 0.13.14, Couch TV Helper, apps on your TV in Studio, and a fix for Home settings
+
+0.13.14 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.13, so a TV on 0.13.13, 0.13.12 or 0.13.11 updates as normal. Other Android TVs: Home settings, Updates. Option B: `git pull` and restart the bridge. Full notes: [RELEASE-NOTES-0.13.14.md](../RELEASE-NOTES-0.13.14.md).
+
+- **Couch TV Helper:** the last screen of Couch TV Setup asks Done, or Add extra features. The helper stays in your menu bar or tray and adds turning the TV on from your phone, Ask AI at home, picks, and the phone remote for a Samsung, LG or Roku TV. Start with this computer is off until you pick it, and Turn off extra features removes it. The link `couchtv://helper/on` opens Setup on that screen.
+- **It updates itself, only when you say so:** a new version must carry Couch TV's signature and checksum, and is used only when you press Update ready, restart.
+- **It sleeps when it can:** it keeps the computer awake only for a Samsung, LG or Roku TV on power, and Let this computer sleep overrides that. Remove everything from this computer deletes what Setup keeps.
+- **Apps on your TV, in Couch TV Studio:** Setup and the Couch TV app send the package names of the apps on a linked TV, at most 300, for Studio to show first. Nothing about what is signed in inside them.
+- **Fix:** the settings save in Home settings no longer fails when nothing has been kept yet.
+
+### 24 November 2026: release 0.13.13, your home from your Couch TV account, Setup finds the TV for you, and Glass text
+
+0.13.13 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.12, so a TV on 0.13.12, 0.13.11 or 0.13.10 updates as normal. Other Android TVs: Home settings, Updates. Option B: `git pull` and restart the bridge. Full notes: [RELEASE-NOTES-0.13.13.md](../RELEASE-NOTES-0.13.13.md).
+
+- **Your home details from your account:** a design sent from your Couch TV account to your own TV can bring the names, colours, kids, town and guest Wi-Fi, marked "From your account" in Home settings, with a row to take them off this TV.
+- **Photos on People:** a photo from your account shows in the head icon, Home settings, People, kids mode and the People widget, and stays on the TV.
+- **Couch TV Setup finds the TV on your Wi-Fi:** no address to type; Setup lists the TVs it hears by name, says what each needs, installs Couch TV, links the TV to your account and brings your design. New: a Linux download, `couch-tv-Setup-linux.tar.gz`.
+- **Your account inbox, one click Send:** a TV Setup linked picks up a design you send from your account when it wakes, when you press Check for new designs now, or once a week, with Undo for 24 hours and Unlink in Home settings, Designs.
+- **Glass and Liquid glass text:** two new text colours for widgets, frosted glass words, and clear glass letters with the photo showing through.
+- **The kind of TV:** getting a design by code also sends the platform, Android version, screen size and model name, for Couch TV Studio's "Will it play on your TV?". No serial number, no ids.
+- **Credits:** the Open-Meteo.com and GeoNames credits from 0.13.12 stay where they were.
+
+### 24 November 2026: release 0.13.12, the TV tells Couch TV Studio it has Couch TV, and a steadier Now playing card
+
+0.13.12 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Option C: Home settings, Updates, Update to; it carries the same key as 0.13.11, so a TV on 0.13.11 or 0.13.10 updates as normal. Other Android TVs: Home settings, Updates. Option B: `git pull` and restart the bridge. Full notes: [RELEASE-NOTES-0.13.12.md](../RELEASE-NOTES-0.13.12.md).
+
+- **The TV tells Couch TV Studio it has Couch TV:** getting a design by code on an Android TV also sends the Couch TV version and the TV's memory, nothing else, for Studio's "Will it play on your TV?".
+- **Fixes from a beginner run:** the on-TV app's "Allow USB debugging?" box no longer comes back in a loop and its words match the TV's, the home's Settings menu has Phone remote, and the Hold OK menu on a design is solid and fits the screen.
+- **Couch TV Setup on every release:** `scripts/release.sh publish` now checks the Setup zips are on the release.
+- **Credits:** the forecast, air quality and surf a widget opens say "Weather data by Open-Meteo.com", and Home settings, Location says "Location data based on GeoNames".
+- **Now playing reaches every music app:** since 0.13.11 the wider Night card, the progress bar and scrolling long titles show for every music app, not only Spotify, and App name, Long titles and Card alignment sit under Now playing on every home.
+- **Spotify's card:** follows a song change at once, never loads a cover from Spotify, shows its Home settings rows only where it works, shows the adb line only with no computer at home, and takes a skip step of 5, 10, 15 or 30 seconds everywhere.
+
+### 24 November 2026: release 0.13.11, add many apps at once, Jost and Cormorant on the TV, and the on-TV app's own signing key
+
+0.13.11 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). 0.13.11 is signed with a new key. Option C: a TV on 0.13.10 updates as normal with Home settings, Updates, Update to. On Android 9 and newer, a TV on 0.13.9 or older must take 0.13.10 first, or install 0.13.11 once with Downloader (code 8180170); its Update to says the file has another key. Your settings stay. Other Android TVs: Home settings, Updates. Option B: `git pull` and restart the bridge. Full notes: [RELEASE-NOTES-0.13.11.md](../RELEASE-NOTES-0.13.11.md).
+
+- **Add apps:** Hold OK on an app in a folder, the Dock, an app grid or Games, then Add apps: one sheet with every app on the TV, pick as many as you want, Back saves. Also in Home settings, on the widget's page.
+- **Fonts from Couch TV Studio:** widgets set in Jost or Cormorant Garamond now draw in those fonts on the TV.
+- **Spotify's Now playing card and Night posters:** Home settings, Look, Spotify shows what the Spotify app on the TV is playing, read on the TV with no account; Home settings, Look, Keep watching as posters gives the Night look the Classic look's tiles.
+- **The on-TV app's own signing key:** 0.13.11 is signed with a new key, the on-TV app's own release key, on Android 9 and newer. 0.13.10 knows how to accept it; 0.13.9 and older do not.
+- **Fixes:** no weather line over a widget design's smart stack, the update question comes back when you press Home, Back on an Android TV closes the Ask AI sheet, and the design code error names Couch TV Studio.
+
+### 23 November 2026: release 0.13.10, a simpler start on a new TV and widgets set up on your phone
+
+0.13.10 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). From setting up a TCL from scratch with Downloader, the way a new person would. Option C: Home settings, Updates, Update to, or Downloader's code 8180170 again; please take this one before 0.13.11, which moves the on-TV app to its own signing key. Other Android TVs: Home settings, Updates. Option B: `git pull` and restart the bridge. Full notes: [RELEASE-NOTES-0.13.10.md](../RELEASE-NOTES-0.13.10.md).
+
+- **Setup in two steps (on-TV app):** Make Couch TV your home, then Open your new home. Everything else is in one Settings screen; the More button is gone.
+- **A first-run welcome:** a TV nobody set up asks once: I have a design code, or Use Couch Original.
+- **Widgets set up on your phone:** a widget waiting for your town, calendar, photos or another private thing says what it is and shows a code; Hold OK puts the phone first, with No phone? Set it up here under it. The phone page starts with Widgets on your screen.
+- **App folders in rows**, a Dock and Games that show "+N" instead of dropping apps, and the remote stopping on every app.
+- **Video backgrounds play on 1 GB TVs**, with Show the still picture instead in Home settings, Designs.
+- **Voice:** the remote's mic and search button open your TV's own voice assistant from the Couch TV home, and the home app is called Couch TV in the app list, so "Hey Google, open Couch TV" finds it.
+- **Countdowns to Easter, Mother's Day and Father's Day**, clocks in another time zone, and more widget settings carried in the design.
+- **Fixes:** the town shows as just its own name, the home opens faster after the first time on the on-TV app, the update question waits for the welcome, a hidden Allow box is noticed, Use as home screen on a TV with Google's Android TV Home, the date over the clock, the screensaver after a scene clip, "Tomorrow" in full on the bins tile, and a design sent again from Studio wins.
+
+### 20 November 2026: release 0.13.9, one button updates, Home settings on your phone, settings for each widget, and plain words
+
+0.13.9 is on [the Releases page](https://github.com/Seagey/couch-tv/releases). Fewer presses with the TV remote, settings for each widget, and plain words. The standard home (no design) looks as it did, apart from the new switches you turn on yourself (and Lighter home can now turn itself on for a slow TV). Option C: this one update still goes the old way (Home settings, About, Update couch-tv, then Downloader, or install the new on-TV APK over the old one); the next one is one button. If the TV's 0.13.8 steps say press Back in Downloader, press Up instead until the Downloader button at the top left turns light, then Right twice to # and type 8180170. Put the Home button version on from a computer before? Downloader gets the plain app, so after this update Home opens Google TV again: press Make Home open Couch TV once (it needs Let the phone press keys), or install `couch-tv-ontv-watch.apk` from the computer again. Samsung: run the new `couch-tv-samsung-setup.zip` installer again. Option B: `git pull`, then install the bridge's one new part (Pillow, for photos sent from the phone): in the couch-tv folder run `.venv/bin/pip install -r bridge/requirements.txt` on a Mac or Linux, or `.venv\Scripts\pip install -r bridge\requirements.txt` on Windows, then restart the bridge. In Docker, build the image again: `docker compose -f examples/docker/compose.yaml up -d --build` ([DOCKER.md](DOCKER.md)).
+
+- **Update to, with one button (on-TV app):** with the app's own link to the TV (Let the phone press keys, once), Home settings, Updates has one Update to button that downloads, checks and installs the update and opens couch-tv again, settings kept. The phone's setup page has it too. Without the link, or after a failed try, the steps show with a QR code that opens them on your phone. Tried on a real TCL.
+- **No crash after an update reopens couch-tv (on-TV app):** on a real TCL, 0.13.8 crashed about ten seconds after an update opened it again. Fixed.
+- **Home settings on your phone or a computer (every TV with a Couch TV home):** a Change this on your phone QR code in Home settings, with the address and a code to type for a computer. On the on-TV app the TV serves the page; with a computer at home (option B, Samsung, LG, Roku, Apple TV and the other TVs it runs) the computer serves it; the Couch TV home app with no computer (option A) serves it itself. The town, your photos and At home can be set there; the people too with the on-TV app or a computer, and on the on-TV app also kids mode and the Ask AI key. On a Roku or an Apple TV it is the town and the people, on a VIZIO the people. Everything stays changeable on the TV.
+- **Pair the phone in one scan (on-TV app):** the QR on the app's setup screen carries the pairing code. Typing the code still works.
+- **Send a design from the phone:** the phone remote's TV menu has Send a design, and a link to couch-tv Studio that sends the design you pick. The TV asks Use this design? first. Not on a Roku or an Apple TV: type the code on the TV there.
+- **Get a design from your phone:** Home settings, Designs, Get a design from your phone shows a QR code; choose a design on the phone and press Send to my TV. On the couch-tv home on Android TV, Samsung and LG, and in Couch TV's settings on an Apple TV. On a Roku, type the code.
+- **When the TV never asks "Allow debugging?":** after the whole wait, the setup screen and the phone page say "No answer from the TV. If it did not show its Allow debugging question, restart the TV, then try again."
+- **Samsung:** Home settings, About shows a QR code under the update steps that opens them on your phone.
+- **Settings for each widget:** hold OK on any widget and pick Edit on the TV, or on the on-TV app Edit on your phone (a QR code that opens that widget on your phone, already paired), or Home settings, Designs, Widgets on this home, or on the on-TV app's phone page, Widgets on this TV. Two weather widgets can show two towns, and each Commute widget has its own Where to and Leave from. Kept in the TV's Home settings (and the computer at home, if there is one), never in a design.
+- **What you can set:** °F in every widget, news by country (Best for your country picks ABC News, BBC World or RNZ) and how many headlines, the scores competition and your team, a markets watchlist of up to six, bin night with bins that take turns, and a countdown to a one off year or every year.
+- **Honest widget headings:** the surf widget names the real beach, and device widgets their own names.
+- **Home settings that follow your design:** on the TV and the phone, only the settings your design uses, with Show all settings for the rest. On the phone each section opens and closes, and the design's apps are listed to change there.
+- **The Couch Original design:** a new couch-tv Studio template with the clock behind the mountains, the scenes taking turns or one picked, one long app row, and Keep watching only if you want it.
+- **Apple TV and Roku show designs:** drawn by Couch TV itself, with a widget it can't draw there left out and named, like "Surf: not on this TV". Apple TV: build Couch TV again (designs have run in Apple's simulator; not yet tried on a real Apple TV; with a free Apple ID the signing runs out every 7 days, so a Mac at home signs it again). Roku: put the channel on again, and type a design's code on the Roku (the star button, Get a design by code).
+- **The app list scrolls:** Add app (the "+") and Change app keep the app you are on in view.
+- **Plain words:** the app is called Couch TV on screen (the Couch TV home app is still listed as Home in Android's app list); the Home settings section couch-tv Studio is now Designs (one Your design switch, Delete this design); ADB on the TV is now Let the phone press keys, with Newer TVs and Older TVs steps and Android's own menu names kept exact; widgets say the Couch TV app on this TV or a home computer, never option B or C; the phone remote says the home computer, not the bridge; Home Assistant's token is the access key. Every language has the new words.
+- **Matter devices, with no Home Assistant:** share a light, plug, fan, blind, air conditioner or sensor from Google Home, Apple Home, SmartThings or Alexa and type its code on the phone page. The on-TV app joins it itself; with a computer at home, run `scripts/matter-setup.sh` once ([MATTER.md](MATTER.md)). On a Mac whose bridge runs as a background service, allow Local Network for it in System Settings, Privacy and Security, Local Network.
+- **Make Home open Couch TV (on-TV app):** one press, no computer, once Let the phone press keys is on. New in 0.13.9 and not yet tried on a real Google TV; the computer way still works. After a later update with Downloader (the plain app, with no Home button watch), press it again: Update to keeps the Home button version.
+- **Home Assistant by QR code:** Home settings, Designs, Smart home; sign in on your phone.
+- **Every widget has settings**, a photo can go in a Photo or Art frame widget from couch-tv Studio, and a Can't connect check with Copy a report is on the setup screen and phone page.
+- **Fixes from social media:** Lighter home checks 4 GB TVs, Show the clock, Show seconds, Sharp pictures on a 4K TV, Icon style, Keep watching banners, photo link reasons, the Fire TV black background, green video backgrounds, the air mouse, quick buttons kept, Samsung More keys, Next and Previous scene buttons on the phone remote, and smoother Home settings on a slow TV.
+- **Couch TV home app on its own (option A), off until turned on:** Bing Picture of the Day, a Spotify card and FotMob football scores (#299).
+
+### 20 November 2026: Hisense Google TV comes back on couch-tv after a restart (option C, in 0.13.9)
 
 On a Hisense Google TV ("SmartTV 4K", Android 11), Hisense's framework stops every outside app at standby and refuses to start one in the background until the TV wakes. The only exception is a list the TV empties about 25 seconds after each boot. So the TV woke on the Google home, and Home from inside an app showed the Google home for a few seconds first (#202). Checked on one real TV, three restarts in a row. [TROUBLESHOOTING.md](TROUBLESHOOTING.md#hisense-google-tv-the-google-home-after-every-restart-or-wake) explains how it works.
 
@@ -96,7 +226,7 @@ Opening a YouTube video card from Keep watching now plays that very video instea
 - **Ask AI** ([docs/ASK-AI.md](ASK-AI.md)): a widget and a sheet on the TV, answered by the AI you pick (Claude, OpenAI, Gemini, OpenRouter, Groq, Mistral, any OpenAI compatible service, a model at home, or couch-tv at home). The key stays on the TV.
 - **Your own AI agent** ([docs/AI-AGENT.md](AI-AGENT.md)) can put a message on the TV or send it a design, which asks "Use this design?" first.
 - **Guests by name:** At home, Guests reads your bookings calendar link with your check in and check out times, and a Welcome widget set to the calendar greets the guest by name. With a computer at home, the name can come from Airbnb's "reservation confirmed" emails ([CONFIG.md, Guests](CONFIG.md#guests-names-and-times-from-a-bookings-calendar)).
-- **Smart home set up on the TV:** Home settings, couch-tv Studio, Smart home, on Google TV and Android TV and, through the computer at home, on Samsung, LG and the other web TVs. **Add a device we don't list** says how to bring Tuya, Nest, Alexa, Apple Home, Matter and brand apps into Home Assistant.
+- **Smart home set up on the TV:** Home settings, Designs, Smart home, on Google TV and Android TV and, through the computer at home, on Samsung, LG and the other web TVs. **Add a device we don't list** says how to bring Tuya, Nest, Alexa, Apple Home, Matter and brand apps into Home Assistant.
 - **Philips Hue and AirTouch 5 with no Home Assistant**, with a computer at home ([CONFIG.md](CONFIG.md#philips-hue-and-airtouch-5-with-no-home-assistant-option-b)): pair the Hue bridge with its button and tick lights; find the AirTouch console and each zone becomes a room (on, off, temperature; the mode stays as set on the wall).
 - **couch-tv Studio designs on Roku**, drawn by the channel itself, from `design` in `config.json` or a code typed on the Roku ([ROKU.md](ROKU.md#couch-tv-studio-designs)). Every Roku home gains a Settings tile after the apps and a menu on the \* key (Get a design by code, Go back to the plain home, Show the design). Widgets it cannot draw show as a tidy card with their name.
 - **Apple TV source:** Couch TV's source gains a design renderer ([APPLE-TV.md](APPLE-TV.md#a-design-from-couch-tv-studio)). It was compiled and drawn on a Mac and has not been built for tvOS; build Couch TV with Xcode to try it.
@@ -112,7 +242,7 @@ Opening a YouTube video card from Keep watching now plays that very video instea
 
 ### 19 November 2026: release 0.13, and TV home designs from couch-tv Studio (opt in)
 
-0.13 is on [the Releases page](https://github.com/Seagey/couch-tv/releases), with everything below marked "since 0.13". It also brings designs from couch-tv Studio: make a home there, then type its code on the TV in Home settings, couch-tv Studio, Get a design. A design can place the clock, the dock and the rest anywhere, and add any of 66 widgets on a 9 by 5 grid (Scores and Markets are Beta), including Home Assistant ones such as Control Centre and Camera (a still picture every two seconds, never video), and a short looping video background. Nothing changes until someone at the TV turns it on, and **Back to my classic home** puts the old home back in one step. Things typed at home (a note, lists, the guest Wi-Fi, a calendar address) and a Home Assistant token never leave the TV in a design or in Share this home. Keys are in [CONFIG.md](CONFIG.md).
+0.13 is on [the Releases page](https://github.com/Seagey/couch-tv/releases), with everything below marked "since 0.13". It also brings designs from couch-tv Studio: make a home there, then type its code on the TV in Home settings, Designs, Get a design (the section was called couch-tv Studio before 0.13.9). A design can place the clock, the dock and the rest anywhere, and add any of 66 widgets on a 9 by 5 grid (Scores and Markets were new and had not yet run on a real TV), including Home Assistant ones such as Control Centre and Camera (a still picture every two seconds, never video), and a short looping video background. Nothing changes until someone at the TV turns it on, and turning **Your design** off (before 0.13.9, Back to my classic home) puts the old home back in one step. Things typed at home (a note, lists, the guest Wi-Fi, a calendar address) and a Home Assistant token never leave the TV in a design or in Share this home. Keys are in [CONFIG.md](CONFIG.md).
 
 ### 18 November 2026: Fire TV app packages, YouTube videos as a list of their own, and a Keep watching row that follows the app (options A and B, since 0.13)
 
@@ -190,9 +320,9 @@ Home settings, About now has a **Restart home** row. It starts the home again fr
 
 Thanks Anshul7171 (#219) and adri07 (#220). An LG NANO80TNA (webOS 5.6.2) ran app only with no bridge, and an LG 28TQ515S smart monitor (webOS 7.6.0) ran the bridge in Docker on a Synology; both work, so LG is now at thirteen real TVs. `lg/build.py --apps tv` no longer stops when the TV has not accepted the remote: it asks for it itself, with no bridge, and says to move the highlight to Accept before pressing OK. `check-tv.py` no longer calls the LG path untested. [LG.md](LG.md) now says to keep the Developer Mode app open while `--getkey` runs, to prefer `--apps tv` over a saved list (the icon addresses go stale), that the dock follows couch-tv's own order, and that `prisoner` cannot read `/usr/palm/applications`. [DOCKER.md](DOCKER.md) has the Windows `scp -O` and `cmd /c` notes for a Synology.
 
-### 14 November 2026: VIZIO, couch-tv's home in the TV's own webview, Beta (since 0.13)
+### 14 November 2026: VIZIO, couch-tv's home in the TV's own webview, tried on one set (since 0.13)
 
-Thanks lukionsp (#206). On a VIZIO, `scripts/vizio-web.py` can now load couch-tv's home (the bridge's `/tv/`) in the TV's own webview, through VIZIO OS's web app launcher. `--probe` finds which launcher id your set accepts with a test page that reports back, and `--url` puts the home up. It is Beta and has been tried on one set, a V4K65X-0810 on VIZIO OS 86.920.9.3; the webview is slow, so a single scene works best. It is off unless you run it: the bridge never opens it by itself, and a new install behaves exactly as before. For safety, couch-tv only sends a page with name space 4 and an allow listed launcher id (3001 or 17), checked in the one function that builds the request, and only a plain `http://` or `https://` address. It refuses `APP_ID` 1, the TV's main menu, where a saved address can leave the menus dead until a factory reset. Steps and the safety note: [VIZIO.md](VIZIO.md#the-home).
+Thanks lukionsp (#206). On a VIZIO, `scripts/vizio-web.py` can now load couch-tv's home (the bridge's `/tv/`) in the TV's own webview, through VIZIO OS's web app launcher. `--probe` finds which launcher id your set accepts with a test page that reports back, and `--url` puts the home up. It has been tried on one set, a V4K65X-0810 on VIZIO OS 86.920.9.3; the webview is slow, so a single scene works best. It is off unless you run it: the bridge never opens it by itself, and a new install behaves exactly as before. For safety, couch-tv only sends a page with name space 4 and an allow listed launcher id (3001 or 17), checked in the one function that builds the request, and only a plain `http://` or `https://` address. It refuses `APP_ID` 1, the TV's main menu, where a saved address can leave the menus dead until a factory reset. Steps and the safety note: [VIZIO.md](VIZIO.md#the-home).
 
 ### 14 November 2026: input tiles for each TV, and a picture on an input tile (since 0.13)
 
@@ -278,7 +408,7 @@ Holding OK on a card in Keep watching opens a small menu with **Remove from Keep
 
 On a Xiaomi MiTV-AXSO2 (Android TV 9, Google's older Android TV home), a Home press left the Google home up for 5 seconds, and a second press in that time kept it there. It is the same Android 9 hold as on Fire OS 7 (#162), so the Home button watch now moves couch-tv's own task to the front on every TV with Android 9 or older, not only on Fire TV. Android 10 and newer are unchanged.
 
-### 13 November 2026: Bell Streamer with Fibe TV as its home (Beta, since 0.13)
+### 13 November 2026: Bell Streamer with Fibe TV as its home (since 0.13)
 
 On a Bell Streamer (Bell Canada's Android TV 12 box) the home is Bell's Fibe TV app, so the Home key opened Fibe and never reached couch-tv. The Home button watch now knows Fibe's home screen and puts couch-tv back on top, and `apply.sh` switches the watch on when Fibe is installed. Fibe is never switched off. Opening Fibe from couch-tv's own tile works and is left alone while it stays in front. Untested on a real box so far (thanks Sparkybabcia, [#168](https://github.com/Seagey/couch-tv/issues/168)). What to expect: Fibe may flash up for a moment before couch-tv comes back, and a Fibe button on the remote will bring couch-tv back instead of Fibe, because the watch cannot tell it from a Home press.
 
@@ -286,7 +416,7 @@ On a Bell Streamer (Bell Canada's Android TV 12 box) the home is Bell's Fibe TV 
 
 After opening TV Settings or an app's settings, a TV that was short of memory could drop the home page and start it again at the first tile, because the page did not remember where you were. The home now saves the row and tile you were on when it goes into the background (and a moment after each move), and puts you back there for the next 20 minutes. Pressing Home still goes to the first tile. Reported on a Hisense Google TV with 1.8 GB of RAM (thanks IshMehta, [#166](https://github.com/Seagey/couch-tv/issues/166)).
 
-### 13 November 2026: Privacy clean, Beta (on main)
+### 13 November 2026: Privacy clean, opt in (on main)
 
 `apply.sh` has a new opt in step, `PRIVACY=1`, that switches off known tracking, ad and ACR (automatic content recognition) apps it can find on your TV, reversibly: Samba TV on Sony, Alphonso, Xiaomi analytics and ads, Fire TV's ACR, ad ID and metrics apps, and Google's feedback and ad services apps. It goes through the same safety check as everything else `apply.sh` switches off, so the TV's home, setup, the remote (Bluetooth, voice, HDMI CEC) and Keep watching (the TV provider that holds Watch Next) are never touched, and `undo.sh` switches it all back on. `PRIVACY=1 DRY_RUN=1` shows what it would do first. It cannot remove every bit of tracking, so [PRIVACY.md](PRIVACY.md) also lists the menu switches to turn off on each brand, Samsung and LG included. Nothing changes unless you set it. The step runs on your computer, so `git pull` brings it.
 
@@ -354,7 +484,7 @@ The home's quick buttons for Bluetooth and Network now open the TV's settings st
 
 Off unless you switch it on in Home settings, under Look. After a wait on the home screen (5 minutes to an hour) it shows a dim, pure black clock that drifts a few pixels so nothing burns in, or turns the screen or the TV off. It can also turn the TV off after paused playback (Android TV and Roku; never an HDMI input or a game), with a "TV auto-off" warning and an "I'm still here" button on the phone remote for the last five minutes. Optional quiet hours shorten the wait overnight. See [CONFIG.md](CONFIG.md), `smart_idle`. Thanks ekagra-codes (#132).
 
-### 13 November 2026: Hisense VIDAA, working on a real TV (Beta, since 0.13)
+### 13 November 2026: Hisense VIDAA, working on a real TV (one set so far, since 0.13)
 
 Matthew Klette (#128) got couch-tv running on a real Hisense 55U7N (VIDAA 9): login, pairing, the phone remote, opening apps and a native Couch TV tile all work. New `keep_home` option (off by default) brings couch-tv back when the TV falls to VIDAA's home. Setup: [VIDAA.md](VIDAA.md). Thanks Matthew.
 
@@ -364,13 +494,13 @@ On a Xiaomi TV the Home button watch now also catches the Home key and the Mi lo
 
 ### 13 November 2026: Philips Titan OS, first read only look at a real TV (since 0.13)
 
-A 43PUS8909/12 answered the check: its remote API, its network announcement and a browser activity are real. Pairing, keys, volume, apps and the home have not run on it yet, so Titan OS stays Beta, phone remote only. Also better: connections are reused, a TV that does not answer now says why, and the serial number is hidden in what the check prints. `scripts/find-tvs.py` lists a Philips TV and `scripts/philips-setup.py <address>` goes from address to a config entry. See [PHILIPS-TITAN.md](PHILIPS-TITAN.md). Thanks googlarz (#144).
+A 43PUS8909/12 answered the check: its remote API, its network announcement and a browser activity are real. Pairing, keys, volume, apps and the home have not run on it yet, so on Titan OS it is the phone remote only, and pairing has not been tried on a real TV yet. Also better: connections are reused, a TV that does not answer now says why, and the serial number is hidden in what the check prints. `scripts/find-tvs.py` lists a Philips TV and `scripts/philips-setup.py <address>` goes from address to a config entry. See [PHILIPS-TITAN.md](PHILIPS-TITAN.md). Thanks googlarz (#144).
 
 ### 12 November 2026: Kids mode, New and optional (since 0.13)
 
 Off unless you switch it on for someone. A kids profile's home shows only a shelf of shows a parent picked, as big posters that open straight into each show, plus the few apps you allow. No other apps, no settings, no grown ups' Keep watching. Leaving it needs the parent PIN, typed with the remote's arrows. Now in the Apple TV app (Couch TV) too. See [Kids mode](../README.md#kids-mode). Idea from Natalie Bruss (@nataliebruss on Instagram).
 
-### 12 November 2026: Philips, Panasonic and Fire TV on Vega OS, Beta
+### 12 November 2026: Philips, Panasonic and Fire TV on Vega OS, not yet run on real TVs
 
 Four more paths, each with a computer at home that stays on, and on each the maker's own Home button still opens the maker's home:
 - **Philips with Titan OS:** the phone remote (power, keys, volume, inputs, apps; one real TV has answered the read only check, pairing is still to be tried). couch-tv's home needs a Titan app, from Titan's store or its DevView developer app, which is not there yet ([PHILIPS-TITAN.md](PHILIPS-TITAN.md)).
@@ -380,7 +510,7 @@ Four more paths, each with a computer at home that stays on, and on each the mak
 
 If you have one of these TVs, each has a short read only first test, and an issue saying how it went helps everyone after you.
 
-### 12 November 2026: VIZIO, New (Beta)
+### 12 November 2026: VIZIO, the phone remote (not yet run on a real VIZIO then)
 
 couch-tv can now drive a VIZIO on SmartCast or VIZIO OS from the phone remote: power, volume, inputs and opening apps, with a computer at home. couch-tv's own home page does not open on a VIZIO by itself (no browser, no sideloading, and VIZIO's app programme is closed to outsiders). It is new and has not been on a real VIZIO yet: if you have one, the first test only reads and takes about 15 minutes ([VIZIO-TESTING.md](VIZIO-TESTING.md)). Setup and limits: [VIZIO.md](VIZIO.md).
 
@@ -388,7 +518,7 @@ couch-tv can now drive a VIZIO on SmartCast or VIZIO OS from the phone remote: p
 
 couch-tv now has a Roku version. Roku channels are not web pages, so the home is drawn again as a native channel (the Night scenes with the clock in them, date and weather, the people switch, Keep watching and your apps), and the bridge talks to the Roku over its own network protocol and opens the channel every time the TV is switched on. It was built from Roku's documentation and tested against a test Roku and a BrightScript simulator. **Update, 13 November 2026:** it has now run on a real Roku TV (an Element, Roku OS 16, channel only). Roku OS 16 refuses a channel's own network calls to its TV, so with no computer at home the app row came up empty. The build now has `roku/build.py --apps-from <roku address>`, which copies the Roku's apps and icons into the channel (rebuild after installing new apps; a computer at home does not have this limit), the dock opens apps directly when the Roku says no, and `--install` takes `--password` for Windows (thanks mjiles, #152). The bridge path and the power on hook are still not seen on a real Roku, so if you have one, please open an issue saying how it went. Setup and limits: [ROKU.md](ROKU.md).
 
-### 10 November 2026: Android 6 (experimental, since 0.13)
+### 10 November 2026: Android 6 (checked on an emulator only, since 0.13)
 
 Both TV apps now install on Android 6.0 (a Xiaomi Mi TV 4A with PatchWall, for example, [issue #59](https://github.com/Seagey/couch-tv/issues/59)). The 0.12 apps on the Releases page still need Android 7.1, so for now build them yourself ([Building the app](SETUP.md#building-the-app-instead-of-downloading-it)). Checked on an Android 6 emulator only, not a real TV. There both apps install and open, but that emulator's built in browser engine (Chrome 44, the oldest a TV can ship) lays the home out badly: the shelf stacks up instead of running across. A TV whose engine is newer may look right. The on-TV app (option C) cannot pair by Wi-Fi on Android 6 (that needs Android 11): set it up from a computer with USB or network debugging (port 5555), as the steps in [SETUP.md](SETUP.md) already do. If you try it, please open an issue saying what you see.
 

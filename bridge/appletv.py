@@ -26,12 +26,8 @@ import secrets
 import struct
 import time
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
-from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+# cryptography is imported inside the functions below that use it, not here: server.py imports this
+# module on every bridge, and a bridge with no Apple TV should not load it (couch-tv#336).
 
 import apps
 import config
@@ -61,6 +57,11 @@ class AppleTVError(RuntimeError):
 
 class PairingError(AppleTVError):
     """Pairing failed: usually a wrong PIN."""
+
+
+class NoAnswer(TVUnavailable):
+    """Nothing answered at the Apple TV's address and port: asleep on the network, unplugged, or moved
+    to another Companion port after a restart (the bridge then asks Bonjour where it is now)."""
 
 
 # ---------- OPACK ----------
@@ -296,6 +297,8 @@ class SRPClient:
 
 # ---------- the HomeKit style key steps ----------
 def hkdf(secret, salt, info, n=32):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
     return HKDF(algorithm=hashes.SHA512(), length=n, salt=salt, info=info).derive(secret)
 
 
@@ -304,10 +307,12 @@ def _nonce(label):
 
 
 def seal(key, label, data):
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
     return ChaCha20Poly1305(key).encrypt(_nonce(label), data, b"")
 
 
 def unseal(key, label, data):
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
     try:
         return ChaCha20Poly1305(key).decrypt(_nonce(label), data, b"")
     except Exception:
@@ -315,10 +320,12 @@ def unseal(key, label, data):
 
 
 def raw_public(key):
+    from cryptography.hazmat.primitives import serialization
     return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
 def raw_private(key):
+    from cryptography.hazmat.primitives import serialization
     return key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
 
 
@@ -339,6 +346,38 @@ KEYS = {
 
 # Apple TV attention states from the Companion link
 ASLEEP, SCREENSAVER, AWAKE = 1, 2, 3
+
+# The Companion port is not fixed: after a restart an Apple TV may listen on another one (seen on a real
+# one: 49157, then 49153). It says where on the network (Bonjour), so the bridge asks again when the port
+# it has stops answering, at most this often (each look listens for a few seconds).
+COMPANION = "_companion-link._tcp.local."
+LOOK_AGAIN_SECS = 60
+
+
+async def companion_services(seconds=3.0):
+    """Every Companion service heard on the network: {name: ([addresses], port)}. Apple TVs, HomePods and
+    Macs all announce one; the caller picks its own by address."""
+    from zeroconf import ServiceStateChange
+    from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
+    names = set()
+
+    def heard(zeroconf, service_type, name, state_change):
+        if state_change is not ServiceStateChange.Removed:
+            names.add(name)
+
+    azc = AsyncZeroconf()
+    try:
+        browser = AsyncServiceBrowser(azc.zeroconf, [COMPANION], handlers=[heard])
+        await asyncio.sleep(seconds)
+        await browser.async_cancel()
+        found = {}
+        for name in sorted(names):
+            info = AsyncServiceInfo(COMPANION, name)
+            if await info.async_request(azc.zeroconf, 1500) and info.port:
+                found[name] = (info.parsed_addresses(), info.port)
+        return found
+    finally:
+        await azc.async_close()
 
 # Bundle ids of well known tvOS apps. Others are found by their display name in the Apple TV's own list.
 BUNDLE_IDS = {
@@ -401,7 +440,7 @@ class Link:
         try:
             self.r, self.w = await asyncio.wait_for(asyncio.open_connection(self.host, self.port), self.timeout)
         except (OSError, asyncio.TimeoutError) as e:
-            raise TVUnavailable(
+            raise NoAnswer(
                 f"the Apple TV did not answer ({type(e).__name__})",
                 key="err_appletv_no_answer",
                 vars={"error": type(e).__name__},
@@ -422,6 +461,7 @@ class Link:
             header = bytes([ftype]) + (len(payload) + 16).to_bytes(3, "big")
             nonce = self.out_n.to_bytes(12, "little")
             self.out_n += 1
+            from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
             payload = ChaCha20Poly1305(self.out_key).encrypt(nonce, payload, header)
         self.w.write(bytes([ftype]) + len(payload).to_bytes(3, "big") + payload)
         await self.w.drain()
@@ -440,6 +480,7 @@ class Link:
                 vars={"error": type(e).__name__},
             ) from None
         if self.in_key:
+            from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
             nonce = self.in_n.to_bytes(12, "little")
             self.in_n += 1
             try:
@@ -475,6 +516,8 @@ class Link:
         return t
 
     async def pair_setup_finish(self, t2, pin):
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
         srp = SRPClient(password=str(pin).encode())
         m1 = srp.process(t2[T_SALT], t2[T_PUBLIC_KEY])
         m4 = await self.step(F_PS_NEXT, {"_pd": tlv_encode([(T_SEQ, b"\3"), (T_PUBLIC_KEY, _i2b(srp.a_pub)),
@@ -506,6 +549,9 @@ class Link:
 
     # ----- pair verify: every connection, with what pairing kept -----
     async def verify(self, cred):
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
         eph = X25519PrivateKey.generate()
         pub = raw_public(eph)
         m2 = await self.step(F_PV_START, {"_pd": tlv_encode([(T_SEQ, b"\1"), (T_PUBLIC_KEY, pub)]), "_auTy": 4})
@@ -602,6 +648,8 @@ class AppleTV:
         self.quiet_until = 0.0
         self.home_on_wake_until = 0.0
         self.hook_log = []
+        self._looked_at = -LOOK_AGAIN_SECS   # when the network was last asked for the Companion port
+        self._bonjour_name = None            # this Apple TV's Companion name, once seen at its address
 
     # ---------- shape shared with tv.TV ----------
     @property
@@ -724,18 +772,49 @@ class AppleTV:
 
     async def _ask(self, name, content=None, kind=2, wait=True):
         async with self._lock:
-            try:
-                return await (await self._session()).ask(name, content, kind, wait)
-            except (TVUnavailable, AppleTVError):
-                await self._drop()
-                raise
-            except OSError as e:
-                await self._drop()
-                raise TVUnavailable(
-                    f"the Apple TV did not answer ({type(e).__name__})",
-                    key="err_appletv_no_answer",
-                    vars={"error": type(e).__name__},
-                ) from None
+            for attempt in (1, 2):
+                try:
+                    return await (await self._session()).ask(name, content, kind, wait)
+                except (NoAnswer, OSError) as e:
+                    await self._drop()
+                    if attempt == 1 and await self._look_up_port():
+                        continue   # it moved: try once more where it is now
+                    if isinstance(e, NoAnswer):
+                        raise
+                    raise TVUnavailable(
+                        f"the Apple TV did not answer ({type(e).__name__})",
+                        key="err_appletv_no_answer",
+                        vars={"error": type(e).__name__},
+                    ) from None
+                except (TVUnavailable, AppleTVError):
+                    await self._drop()
+                    raise
+
+    async def _look_up_port(self):
+        """The Apple TV did not answer where it was: ask the network (Bonjour) where its Companion service
+        is now. True when the port (or, for the name seen before, the address) changed. At most every
+        LOOK_AGAIN_SECS, so an Apple TV that is unplugged costs a short listen a minute, not one per try."""
+        if time.monotonic() - self._looked_at < LOOK_AGAIN_SECS:
+            return False
+        self._looked_at = time.monotonic()
+        try:
+            found = await companion_services()
+        except Exception as e:
+            self.log.info("port lookup: %s %s", type(e).__name__, e)
+            return False
+        for name, (addresses, port) in found.items():
+            here = self.ip in addresses
+            if not here and name != self._bonjour_name:
+                continue
+            self._bonjour_name = name
+            ip = self.ip if here else next((a for a in addresses if ":" not in a), self.ip)
+            if (ip, port) == (self.ip, self.port):
+                return False
+            self.log.info("found on the network at %s port %s (was %s port %s)", ip, port, self.ip, self.port)
+            self.ip, self.port = ip, port
+            self._changed()
+            return True
+        return False
 
     async def _read_attention(self):
         c = await self._ask("FetchAttentionState")

@@ -163,12 +163,37 @@ Every setting and the full list of limits: [CONFIG.md](CONFIG.md#kids-mode).
 ## Home settings
 
 No computer and no `config.json` needed for the everyday settings. Press down to the dock and pick
-the gear, **Settings** (just before More apps). OK opens a small menu:
+the gear, **Settings** (just before More apps). OK opens the **Controls** panel: a grid of controls
+that act straight away, with two buttons along the bottom:
 
 - **Home settings** is couch-tv's own list.
-- **TV settings** is Android's own (Wi-Fi, picture, sound).
+- **TV settings** is the TV's own (Wi-Fi, picture, sound).
 
-The remote's own gear or Settings button opens the same menu
+The controls show only where this TV can do them, whether or not their quick button is on:
+
+- **Sleep timer**: each press goes 15, 30, 60, 90 minutes, then off, and the tile says how long is left.
+- **Screen off**: the picture goes dark while sound and the sleep timer carry on. Any key brings it back.
+- **Soundscape**: each press plays the next sound (rain, fireplace, ocean, brown noise), then off.
+- **Do not disturb** (an LG with the bridge): holds the pop-ups over other apps for two hours
+  ([LG.md, Pop-ups over other apps](LG.md#pop-ups-over-other-apps)). Press again to let them through.
+  Messages still show on couch-tv's home.
+- **Input**, **Picture mode**, **the look**, **Network** and **Bluetooth** (where the TV can open those
+  screens), **Headphones**, **Screensaver** and LG's **Extend** do what their quick buttons do.
+- On an LG: **Input**, **Picture mode**, **Sound mode**, **Sound out** and **Wi-Fi** open a short list in
+  the panel (Back returns to the tiles), and **AirPlay** opens LG's Home Dashboard
+  ([LG.md, LG's own controls in the Controls panel](LG.md#lgs-own-controls-in-the-controls-panel)).
+
+Hold OK on a tile to move it: it wiggles, the arrows carry it (left and right a place, up and down a row),
+and OK or Back puts it down. **Home settings, Controls panel** lists every control with a tick: untick one to
+hide it, tick it to bring it back. The order and what is hidden are
+kept with Home settings. Home settings and TV settings along the bottom always stay.
+
+The **Controls** quick button (the sliders, top right) opens the same panel floating under it. It is on by
+default on an LG; Home settings, Quick buttons, turns it on anywhere.
+
+Sleep timer, Soundscape and Do not disturb change in place, so you can press them again; the others close
+the panel. The arrows move around the grid and down to the two buttons, Back closes it, and on an LG the
+Magic Remote's pointer picks a tile too. The remote's own gear or Settings button opens the same panel
 ([REMOTES.md](REMOTES.md#the-gear-button)).
 
 ![Home settings on the TV](screens/home-settings.jpg)
@@ -187,7 +212,7 @@ What you change shows when the list closes.
 
 ### Language
 
-English, Español, Español (México), Italiano, Deutsch, Français, Türkçe, Srpski (latinica), Polski (since 0.13), Português (Brasil) (since 0.13), Čeština (since 0.13), Hebrew (עברית with full RTL layout, since 0.13), Arabic (العربية with full RTL layout, since 0.13) Romanian (Română, 24-hour clock) and Simplified Chinese (简体中文, 24-hour clock). Until one is picked here (or in
+English, Español, Español (México), Italiano, Deutsch, Français, Türkçe, Srpski (latinica), Polski (since 0.13), Português (Brasil) (since 0.13), Čeština (since 0.13), Hebrew (עברית with full RTL layout, since 0.13), Arabic (العربية with full RTL layout, since 0.13) Romanian (Română, 24-hour clock), Simplified Chinese (简体中文, 24-hour clock) and Korean (한국어). Until one is picked here (or in
 `config.json`), the home speaks the TV's own language if it is one of these, else English. More on
 each language: [Languages](#languages).
 
@@ -209,6 +234,18 @@ Italian the places in Italy come first, in German the places in Germany.
 Open-Meteo is the only weather provider for now. Since 0.13: **Ambient weather
 effects** (light rain, snow and fog over the scenes), off to start.
 
+**Shabbat times** (off to start): a card at the start of the Keep watching row with this week's candle
+lighting, then havdalah and the parsha (or the Yom Tov, in a week without one). It uses the town set
+under Location, so there is nothing else to set up, and the TV asks
+[Hebcal](https://www.hebcal.com/shabbat) itself once an hour (18 minutes before
+sunset; no computer needed). The times are the town's own, whatever zone the TV is in, and follow the
+12 or 24 hour clock. Or `home.shabbat: true` in `config.json`. Shabbat times by Hebcal.com (CC BY 4.0).
+
+**Shabbat look** (on with Shabbat times, or `home.shabbat_look: false` to keep only the card): from candle
+lighting to havdalah the whole home takes on candlelight. A warm glow comes up from below the scene, the
+scene and the glass panels turn gold, and two flickering candles with "Shabbat Shalom · Havdalah 5:16 pm"
+sit over the date. At havdalah it goes back by itself. Lighter home keeps the flames still.
+
 ### Look and scenes
 
 - Night scenes, OLED Cinema, Classic or Loop (see [The Loop look](#the-loop-look)).
@@ -224,6 +261,13 @@ Since 0.13:
 - **Lighter home** for a slow box that stutters.
 - **Moving tiles** (switch it off if the slowly swaying focused tile flickers on an older TV). The sway and the light that slides across the focused tile now hold still 6 s after the focus last moves, and start again with the next press.
 - **Lighter home turns itself on on a low end TV** (it measures itself once a week) unless you have chosen in Home settings or with `home.lighter` ([CONFIG.md](CONFIG.md)).
+
+Since 0.13.9:
+
+- **Lighter home checks 4 GB TVs too**, and the frames while the focus moves along a row, not only at rest. Slow means slow for that screen (a smooth 30 Hz screen is fine), the first 30 s after the home opens do not count, and a stutter while moving needs a second start within a week before Lighter home goes on. When it turns itself on the home says so once: "This TV is a bit slow, so Lighter home is on. Home settings, Look and scenes to change it."
+- **Moving tiles** and **Mac-style dock** say "Off while Lighter home is on" when Lighter home holds them off. OK asks "Turn off Lighter home?", and a second OK turns Lighter home off and the switch on.
+- **Show the clock**: off hides the clock in every look (the big scene clock in Night too), and the date moves up into its place. Not there with a couch-tv Studio design, which shows its own clock (`home.show_clock`).
+- **Sharp pictures on a 4K TV**: Auto (the 4K copies of the built-in pictures when the screen is drawn at 4K), Off (the 1080 copies, for a 4K TV that stutters) or Always (also on a 4K TV that draws its interface at 1080, where the scenes looked soft). Always uses more memory: about 65 MB more on a TCL 75C6K (`home.hi_res`).
 
 Look also holds **Now playing**, **Show Keep watching** and **Sound**: see [Now playing](#now-playing).
 
@@ -287,10 +331,13 @@ Only the app from the Releases page updates this way. A copy built on your own c
 with your own scenes, says so and is updated the way you installed it. It still looks for new
 releases and keeps the dot and the line, so you hear when one is out.
 
-**The on-TV app (option C)** looks the same way (asked once, then weekly, or Check for updates now),
-but it cannot install an update itself: Android's installer needs a permission the phone only APK
-leaves out, so Google Play Protect has nothing new to stop. Instead **Home settings, About, Update
-couch-tv** shows the version line, and OK opens the exact steps: Downloader and its code 8180170 for
+**The on-TV app (option C)** looks the same way (asked once, then weekly, or Check for updates now).
+When its own link to the TV is connected (the phone remote can press keys), **Update to ...** downloads
+the release, checks it the way the launcher does and installs it over that link (ADB's shell user,
+`pm install -r`), then opens Couch TV again if it was on screen when the install started; it still leaves out Android's install permission, so
+Google Play Protect has nothing new to stop. Without the link (never connected, or a Fire TV that
+blocks it) or after a try that failed, **Home settings, About, Update couch-tv** shows the version
+line, and OK opens the exact steps, with a QR code that opens them on a phone: Downloader and its code 8180170 for
 `couch-tv-ontv.apk` (with the full address as a fallback), or `adb install -r` from a computer for
 `couch-tv-ontv-watch.apk`. Your settings stay. If Downloader says App not installed, the TV is
 usually short of space: the steps say to delete the old couch-tv-ontv files in Downloader's Files and
@@ -357,6 +404,14 @@ app (option C) only takes web addresses.
 Your photos take turns with the scenes and replace the Classic look's own. The home keeps up to 20
 photos (50 since 0.13).
 
+A web address that does not open as a photo says why, under the **Add a photo from a web address** row,
+and it stays there until the next try: the site answered with an error (404 and the like), the link opens
+a web page instead of the photo (open the photo on its own and copy that address, which usually ends in
+.jpg or .png), the site will not let a TV show its photos, the photo is too big for a TV (more than 6000
+pixels across or 30 MB), or the link took too long to answer. A photo that was added but later does not
+open on the home says so on its own Remove photo row. Thanks to the XGIMI Horizon 20 Max owner who found
+it said nothing.
+
 ## Your own app icons
 
 Since 0.13. Google TV and Android TV (options A and B). A picture you make for an
@@ -380,8 +435,15 @@ They go in the home's own folder on the TV (`Android/data/app.couchtv.launcher/f
 the home loads them straight away (the same as Home settings, About, Restart home). Taking the home
 off the TV takes them with it.
 
+- **Icon style** (Home settings, Look, or `home.icon_set`, since 0.13.9) draws the home's own tiles,
+  Settings, More apps, Inputs and Screens, in one of couch-tv's icon sets: Standard, Line, Solid, Two
+  tone, Colour tile, Glass or Playful. Your app pictures are not changed by it.
 - **Glass app icons** draws your picture in glass like the rest. Switch it off (Look) to see your
   pictures as they are.
+- **Input tiles** (`home.inputs`, a console on an HDMI port) take a picture the same way: name it
+  `icons/input.<name>.png` after the tile's name, in lower case with anything but letters and digits as
+  `_` (`"PS5"` is `icons/input.ps5.png`, `"Xbox Series X"` is `icons/input.xbox_series_x.png`). Without one
+  the tile keeps its drawn icon. An input's `image` in `config.json` still wins over it.
 - The phone remote's app grid keeps the apps' own icons.
 - The on-TV app (option C), LG, Samsung, Roku and the rest keep the apps' own icons.
 
@@ -505,11 +567,12 @@ They win over `config.json` on that TV; About, Reset home settings goes back to 
 | Arabic, with full right-to-left layout | `ar` | 12 hour | Yes, since 0.13 | Not yet |
 | Romanian | `ro` | 24 hour | Yes | Not yet |
 | Simplified Chinese | `zh-CN` | 24 hour | Yes | Yes |
+| Korean | `ko` | 12 hour (오전/오후) | Yes | Yes |
 
 The TV home and the phone remote both speak English, Spanish (`es`, for Spain and everyone else),
 Mexican Spanish (`es-MX`: computadora, celular, presionar, clima and the rest), Italian (`it`),
 German (`de`), Turkish (`tr`), Serbian Latin (`sr-Latn-RS`), Czech (`cs`, 24 hour clock, since 0.13), Polish (`pl`, since 0.13), Brazilian Portuguese (`pt`, since 0.13), Dutch (`nl`, TV home only for now, since 0.13) and Hebrew (`he`, with full right-to-left layout and 24 hour clock, TV
-home only for now), Arabic (`ar`, with full right-to-left layout, TV home only for now, since 0.13) and Romanian (`ro`, TV home only for now), and Simplified Chinese (`zh-CN`, 24 hour clock). The TV home also speaks French (`fr`, 24 hour clock); the phone
+home only for now), Arabic (`ar`, with full right-to-left layout, TV home only for now, since 0.13) and Romanian (`ro`, TV home only for now), and Simplified Chinese (`zh-CN`, 24 hour clock). The TV home and the phone remote also speak Korean (`ko`). The TV home also speaks French (`fr`, 24 hour clock); the phone
 remote has no French yet. Italian, German, Turkish, Serbian, Czech, Polish, Brazilian Portuguese, Dutch, Hebrew, Romanian and Simplified Chinese use a 24 hour clock by
 default unless you pick 12 hour.
 

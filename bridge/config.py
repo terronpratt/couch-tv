@@ -278,6 +278,8 @@ def _my_scenes(items):
                 "text": "dark" if m.get("text") == "dark" else "light", "cutout": m.get("cutout") is True}
         if m.get("video") is True:   # backgrounds/mine/scene-<id>.mp4 loops over the photo
             item["video"] = True
+        if m.get("when") in ("dawn", "day", "dusk", "night"):   # Follow the sun shows it then (app.js)
+            item["when"] = m["when"]
         if isinstance(m.get("name"), str) and m["name"].strip():
             item["name"] = m["name"].strip()[:40]
         out.append(item)
@@ -401,6 +403,12 @@ def loop_version(folder, variants):
     return h.hexdigest()[:10] if variants else ""
 
 
+# g24: icon packs. home.icon_set (or Home settings, Look, Icon style) draws the home's own tiles (Settings,
+# More apps, Inputs, Screens) from couch-tv's icon sets (tv-home/web/icon-sets.js STYLES); "builtin" is
+# the usual drawing. Your own app icons are tv-home/tools/app-icons.sh (since 0.13, docs/TV-HOME.md).
+ICON_SETS = ("builtin", "line", "solid", "duotone", "tile", "glass", "playful")
+
+
 def _home(h):
     h = h if isinstance(h, dict) else {}
     mine = _my_scenes(h.get("my_scenes"))
@@ -419,6 +427,8 @@ def _home(h):
         # your own scenes, in backgrounds/mine/ (docs/MAKE-A-SCENE.md)
         "my_scenes": mine,
     }
+    if h.get("icon_set") in ICON_SETS:
+        out["icon_set"] = h["icon_set"]
     idle_photo_seconds = h.get("idle_photo_seconds")
     if type(idle_photo_seconds) is int and idle_photo_seconds in (0, 5, 10, 15, 30, 60):
         out["idle_photo_seconds"] = idle_photo_seconds
@@ -456,6 +466,9 @@ def _home(h):
     # lighter home for a slow box (#58): no blur, no soft shadows, a still photo, smaller pictures
     if isinstance(h.get("lighter"), bool):
         out["lighter"] = h["lighter"]
+    # the clock on the home (g17): false hides it in the Night, Classic, OLED and Loop looks
+    if isinstance(h.get("show_clock"), bool):
+        out["show_clock"] = h["show_clock"]
     # draw the home at a lower resolution and let the TV scale it up (weak GPUs, MediaTek/Mali projectors):
     # the app reads it from the saved settings, so it only needs to get through here
     if isinstance(h.get("render_height"), int) and not isinstance(h.get("render_height"), bool) and 360 <= h["render_height"] <= 2160:
@@ -474,6 +487,8 @@ def _home(h):
         out["glass_amount"] = h["glass_amount"]
     if h.get("clock_style") in ("frosted", "liquid"):
         out["clock_style"] = h["clock_style"]
+    if h.get("digits") in ("latin", "arab"):
+        out["digits"] = h["digits"]
     # temperature unit for the weather: c or f (#56). Home settings on the TV win over it.
     if h.get("wx_unit") in ("c", "f"):
         out["wx_unit"] = h["wx_unit"]
@@ -487,6 +502,12 @@ def _home(h):
     # false hides the whole Keep watching row and stops the home asking for it. Home settings win over it.
     if isinstance(h.get("keep_watching"), bool):
         out["keep_watching"] = h["keep_watching"]
+    # "poster" shows the Night look's Keep watching as Classic poster tiles, more to a row (#192)
+    if h.get("keep_watching_style") in ("card", "poster"):
+        out["keep_watching_style"] = h["keep_watching_style"]
+    # true adds Trending on your apps to the end of that row (bridge/trending.py). Home settings win over it.
+    if isinstance(h.get("trending"), bool):
+        out["trending"] = h["trending"]
     # true puts an Inputs tile first in the dock (#154). Home settings win over it.
     if isinstance(h.get("input_tile"), bool):
         out["input_tile"] = h["input_tile"]
@@ -497,10 +518,38 @@ def _home(h):
         out["ambient_music"] = h["ambient_music"]
     if isinstance(h.get("sun_sync"), bool):
         out["sun_sync"] = h["sun_sync"]
+    # the built-in scenes' slow depth zoom (off unless true)
+    if isinstance(h.get("scene_zoom"), bool):
+        out["scene_zoom"] = h["scene_zoom"]
+
+    # a greeting and a short line under the clock (off unless true)
+    if isinstance(h.get("greeting"), bool):
+        out["greeting"] = h["greeting"]
+    # each person's own style of greeting and lines: {"<person id>": "gentle" | "electric"}
+    ps = h.get("person_styles")
+    if isinstance(ps, dict):
+        ps = {k: v for k, v in ps.items() if isinstance(k, str) and v in ("gentle", "electric")}
+        if ps:
+            out["person_styles"] = ps
+    # with sun_sync: how long each scene of the time of day stays, 5 to 240 minutes (app.js)
+    srm = h.get("sun_rotate_minutes")
+    if isinstance(srm, int) and not isinstance(srm, bool) and 5 <= srm <= 240:
+        out["sun_rotate_minutes"] = srm
+    # your own scenes' clips keep playing with Lighter home on
+    if isinstance(h.get("scene_clips_lighter"), bool):
+        out["scene_clips_lighter"] = h["scene_clips_lighter"]
+    # false: the clips never pause when the home sits idle, and the home never starts the screensaver
+    if isinstance(h.get("scene_clips_idle"), bool):
+        out["scene_clips_idle"] = h["scene_clips_idle"]
     if isinstance(h.get("ambient_weather"), bool):
         out["ambient_weather"] = h["ambient_weather"]
     if isinstance(h.get("ambient_sun_grade"), bool):
         out["ambient_sun_grade"] = h["ambient_sun_grade"]
+    # Shabbat times (Home settings, Weather): this week's candle lighting and havdalah from Hebcal
+    if isinstance(h.get("shabbat"), bool):
+        out["shabbat"] = h["shabbat"]
+    if isinstance(h.get("shabbat_look"), bool):
+        out["shabbat_look"] = h["shabbat_look"]
     if h.get("nav_sound") in ("system", "soft", "off"):
         out["nav_sound"] = h["nav_sound"]
     # where the remote starts on Home: people (default, as before), keep_watching or apps (#211)
@@ -660,16 +709,20 @@ CUSTOM_CARDS = custom_cards.source((CONFIG.get("home") or {}).get("custom_cards"
                                    os.path.dirname(os.path.abspath(CONFIG_FILE)))
 
 # ---------- quick settings (per TV) and picture modes ----------
-QUICK_IDS = ["sleep", "picture", "look", "soundscape", "screen_off", "input", "screensaver", "headphones", "tvsettings", "extend"]
+# Every button the TV home offers (QUICK_ALL in tv-home/web/app.js): an id missing here is dropped from
+# the bridge's copy of Home settings, and the TV takes that copy back, so the button vanished (g31).
+QUICK_IDS = ["sleep", "picture", "look", "soundscape", "screen_off", "input", "screensaver", "headphones", "tvsettings", "extend",
+             "bluetooth", "network", "reminder", "controls"]
 
 
 def quick_for(tv_cfg):
     """The quick buttons for one TV, in order. No "quick" key: the sleep timer, plus the picture
-    switch on a TV that has a "picture" entry (how it was before the key existed)."""
+    switch on a TV that has a "picture" entry (how it was before the key existed), plus the Controls
+    panel's button on an LG (its own picture, sound and inputs are in the panel), last, in the corner."""
     q = tv_cfg.get("quick")
     if isinstance(q, list):
         return [x for x in dict.fromkeys(q) if x in QUICK_IDS]
-    return ["sleep"] + (["picture"] if tv_cfg.get("picture") else [])
+    return ["sleep"] + (["picture"] if tv_cfg.get("picture") else []) + (["controls"] if tv_cfg.get("kind") == "lg" else [])
 
 
 def picture_cfg(pic):
@@ -733,6 +786,72 @@ _ask = CONFIG.get("ask") if isinstance(CONFIG.get("ask"), dict) else {}
 ASK_ENABLED = bool(_ask["enabled"]) if isinstance(_ask.get("enabled"), bool) else _claude_present()
 
 
+# The Spotify card's skip step, in seconds: the one rule for config.json, Home settings (server.clean_settings)
+# and the home itself (app.js cycles through the same four). Anything else is the default, 10.
+SPOTIFY_SEEK_STEPS = (5, 10, 15, 30)
+
+
+def spotify_seek(v):
+    """v when it is one of SPOTIFY_SEEK_STEPS (a whole number, never True or False), else None."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v in SPOTIFY_SEEK_STEPS else None
+
+
+def _spotify(raw):
+    """Configuration for Spotify local media session integration."""
+    defaults = {
+        "enabled": False,
+        "seek_seconds": 10,
+        "hide_idle": False,
+        "title_mode": "pingpong",
+        "show_app": True,
+        "align": "classic",
+        "mini_align": "classic",
+        "mini_art": "wide",
+        "scrub_bar": True,
+        "show_shuffle_repeat": True,
+        "adaptive_tint": True,
+        "waveform": True,
+        "card_style": "compact",
+        "show_up_next": True,
+        "show_jump_app": True,
+        "show_sleep_timer": True,
+        "show_audio_output": True,
+        "separate_row": True,
+        "sync_theme_colors": False,
+    }
+    if not isinstance(raw, dict):
+        return dict(defaults)
+    out = {}
+    out["enabled"] = bool(raw.get("enabled", False))
+    out["seek_seconds"] = spotify_seek(raw.get("seek_seconds")) or 10
+    out["hide_idle"] = bool(raw.get("hide_idle", False))
+    mode = raw.get("title_mode")
+    out["title_mode"] = mode if mode in ("dots", "pingpong", "continuous") else "pingpong"
+    out["show_app"] = bool(raw.get("show_app", True))
+    align = raw.get("align")
+    out["align"] = align if align in ("classic", "center", "dock_center") else "classic"
+    mini_align = raw.get("mini_align")
+    out["mini_align"] = mini_align if mini_align in ("classic", "right") else "classic"
+    mini_art = raw.get("mini_art")
+    out["mini_art"] = mini_art if mini_art in ("square", "wide") else "wide"
+    out["scrub_bar"] = bool(raw.get("scrub_bar", True))
+    out["show_shuffle_repeat"] = bool(raw.get("show_shuffle_repeat", True))
+    out["adaptive_tint"] = bool(raw.get("adaptive_tint", True))
+    out["waveform"] = bool(raw.get("waveform", True))
+    style = raw.get("card_style")
+    out["card_style"] = style if style in ("compact", "mini") else "compact"
+    out["show_up_next"] = bool(raw.get("show_up_next", True))
+    out["show_jump_app"] = bool(raw.get("show_jump_app", True))
+    out["show_sleep_timer"] = bool(raw.get("show_sleep_timer", True))
+    out["show_audio_output"] = bool(raw.get("show_audio_output", True))
+    out["separate_row"] = bool(raw.get("separate_row", True))
+    out["sync_theme_colors"] = bool(raw.get("sync_theme_colors", False))
+    return out
+
+
+SPOTIFY = _spotify(CONFIG.get("spotify"))
+
+
 def save_tvs():
     """Write the TV list back (used by pair_tv.py after pairing). Writes config.json."""
     data = dict(CONFIG)
@@ -754,6 +873,7 @@ def public():
                          **({"inputs": _inputs(t["inputs"])} if isinstance(t.get("inputs"), list) else {}))
                      for t in TVS],
             "default_tv": DEFAULT_TV, "ask": {"enabled": ASK_ENABLED}, "phone_remote": PHONE_REMOTE,
+            "spotify": SPOTIFY,
             # only when config.json has one: without it the home is exactly as before
             **({"design": DESIGN} if DESIGN else {}),
             **({"design_store": DESIGN_STORE} if DESIGN_STORE is not None else {})}

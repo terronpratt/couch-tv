@@ -12,6 +12,7 @@ Three locks on the API, because a web page in another tab could otherwise try to
   rebinding page from reading the secret out of the page;
 - an Origin header, when there is one, must be this server too.
 """
+import hashlib
 import json
 import os
 import secrets
@@ -20,22 +21,28 @@ import threading
 import time
 import traceback
 import urllib.parse
+import urllib.error
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import errors, finder, pairing, paths, release, steps
+from . import errors, finder, guide, health, linkin, live, pairing, paths, release, scanlog, smarthome, steps, studio, tidy, tvprofile
+from . import airplay_find
+from .helper import autostart as hautostart, config as hconfig, deeplink
 from .identity import Identity
 from .tv import Tv, TvError
 
 WEB = (Path(sys._MEIPASS) / "couchtv_setup" if getattr(sys, "frozen", False) else Path(__file__).parent) / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".svg": "image/svg+xml", ".png": "image/png"}
+         ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2"}
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 SECRET = secrets.token_urlsafe(24)
 OS = "mac" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else "linux"
+# What this Setup can do beyond the basics. The page shows a feature's button only when it is listed, so a
+# build without it hides it. "link-tv" (link a TV that is already set up) is on in every build (account linking).
+FEATURES = ["reset-tv", "link-tv", "live"]   # live: the finish screen's Ask AI, own AI, apps and Live cards (live.py)
 ALLOW_WAIT_S = 45     # how long one try waits for Allow on the TV; the page counts it down
 IDLE_S = 180         # the page asks every 20 s; this long without it means the tab is closed
 FIRST_S = 600
@@ -53,7 +60,20 @@ class State:
         self.httpd = None
         self.port = None
         self.seen = None
+        self.tv_seen = finder.Seen()    # TVs the last scans found (kept ~30 s, never shown Ready once missed)
         self.started = time.time()
+        self.link = studio.Link()      # the Couch TV account, in memory only
+        self.handoff = None            # a code from couchtv://setup?handoff=..., not used yet
+        self.device_silent = False     # the device sign in was started by "Link this TV": no second question
+        self.offer = None              # an account shown as "Link as X?", waiting for Yes (nothing used yet)
+        self.device = None             # the website's Allow, being waited for
+        self.health = None
+        self.account_error = None      # why the account part of an install did not happen, for the last screen
+        self.tv_key = None             # which TV is connected (steps.tv_key), not its address
+        self.profile = None            # tvprofile of the connected TV
+        self.intent = None             # "helper" when opened by couchtv://helper/on, "smart" by couchtv://smart
+        self.smart_kind = ""           # the card couchtv://smart?kind=... asked for
+        self.live_apps = None          # the TV's apps as last read on the Apps on this TV sheet (live.py)
 
 
 S = State()
@@ -84,24 +104,37 @@ def error_payload(e):
     return {"error": msg, "code": code, "detail": det}
 
 
+class Httpd(ThreadingHTTPServer):
+    """The page server. A browser opens six or more connections at once to load the page and its scripts; the default queue of five
+    let macOS reset the extra ones, so a script (tidy.js, live.js) sometimes never loaded and the page was left half working.
+    A longer queue lets them all wait their turn (28 Nov 2026: why the Setup page tests failed now and then)."""
+    request_queue_size = 128
+
+
 def run_job(name, fn):
     with S.lock:
         if S.job.get("running"):
+            if name == "scan" and S.job.get("name") == "scan":
+                return {"started": name}   # the page asked again while a scan is running: it joins that one
             raise TvError("Still busy with the last step.", "busy")
-        S.job = {"name": name, "running": True, "progress": 0, "message": ""}
+        job = S.job = {"name": name, "running": True, "progress": 0, "message": ""}
 
+    # this job's own record, not whatever S.job is by then: a job that ends late (a step still running when a test
+    # or a restart replaced S.job) must never write its result or its "done" into the next job's record
     def progress(frac, msg=None):
-        S.job["progress"] = round(frac, 3)
+        job["progress"] = round(frac, 3)
         if msg:
-            S.job["message"] = msg
+            job["message"] = msg
+
+    progress.job = job
 
     def work():
         try:
-            S.job["result"] = fn(progress)
+            job["result"] = fn(progress)
         except Exception as e:
-            S.job.update(error_payload(e))
+            job.update(error_payload(e))
         finally:
-            S.job["running"] = False
+            job["running"] = False
 
     threading.Thread(target=work, daemon=True).start()
     return {"started": name}
@@ -109,7 +142,7 @@ def run_job(name, fn):
 
 def need_tv():
     if not S.tv:
-        raise TvError("Connect to the TV first.", "no_tv")
+        raise TvError(errors.ASLEEP, "no_tv")
     return S.tv
 
 
@@ -125,9 +158,14 @@ def _attach(tv, ip, route):
     if S.tv:
         S.tv.close()
     S.tv, S.ip, S.route = tv, ip, route
+    # another TV, or the same one again: what was said about the one before (its My TVs row, its health report)
+    # never goes out under this one's name
+    S.link.tv, S.health = None, None
     S.facts = steps.facts(tv)
-    _remember(ip, S.facts)
-    return {"facts": S.facts, "route": route}
+    S.tv_key = steps.tv_key(tv)
+    S.profile = tvprofile.read(tv, S.facts)
+    _remember(ip, S.facts, route=route, key=S.tv_key, **_names(tv))
+    return {"facts": S.facts, "route": route, "profile": S.profile}
 
 
 def _known():
@@ -137,14 +175,243 @@ def _known():
         return {}
 
 
-def _remember(ip, f):
-    """What this TV turned out to be, so the list and the kind question know it next time."""
-    k = _known()
-    k[ip] = {"name": f.get("name"), "kind": f.get("kind")}
+def _names(tv):
+    """How the TV is known again wherever its address moves: the name it announces on the Wi-Fi (Settings, About,
+    Device name, which Cast and the Android TV Remote both use) and a hash of its serial (finder.serial_id)."""
+    out = {}
+    try:
+        heard = tv.shell("settings get global device_name").strip()
+        out["heard"] = heard if heard and heard.lower() != "null" else None
+    except Exception:
+        pass
+    try:
+        out["sid"] = finder.serial_id(tv.prop("ro.serialno"))
+    except Exception:
+        pass
+    return out
+
+
+def _save_known(k):
     try:
         (paths.data() / "known-tvs.json").write_text(json.dumps(k), encoding="utf-8")
     except OSError:
         pass
+
+
+def _remember(ip, f=None, route=None, room=None, key=None, heard=None, sid=None):
+    """What the TV at this address turned out to be, so the list and the kind question know it next time: its model,
+    kind, the way in that worked ("tls" means Wireless debugging is paired with this computer), the
+    room name the person gave it ("Living room TV"), the name it announces and a hash of its serial. Addresses
+    move: when another TV answers here, the room name of the one before is dropped; when this TV (same key or
+    serial) was saved under another address, that record moves here with its room name."""
+    k = _known()
+    old = k.get(ip) or {}
+    if f and (old.get("key") != key if old.get("key") else old.get("name") != f.get("name")):
+        if old.get("key") and (old.get("room") or old.get("heard")):
+            k["?" + old["key"]] = old   # another TV had this address: keep its record until it is found again
+        old = {}
+    if not old and (key or sid):
+        for was in [a for a, r in k.items() if a != ip and isinstance(r, dict)
+                    and ((key and r.get("key") == key) or (sid and r.get("sid") == sid))]:
+            old = k.pop(was)   # the same TV on a new address: carry its room and the way in (pairing is by key)
+    k[ip] = {"name": (f or {}).get("name") or old.get("name"), "kind": (f or {}).get("kind") or old.get("kind"),
+             "route": route or old.get("route"), "room": room if room is not None else old.get("room"),
+             "key": key or old.get("key"), "heard": heard or old.get("heard"), "sid": sid or old.get("sid"),
+             "at": time.time()}
+    _save_known(k)
+
+
+def _moved(rows):
+    """TVs the scan found by name at a new address: their records move with them (finder.known_for)."""
+    moves = [(t["moved_from"], t["ip"]) for t in rows if t.get("moved_from")]
+    if not moves:
+        return
+    k = _known()
+    for was, now in moves:
+        if was in k and now not in k:
+            k[now] = dict(k.pop(was), at=time.time())
+    _save_known(k)
+
+
+def _rows():
+    try:
+        return json.loads((paths.data() / "linked-tvs.json").read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _row_name():
+    """This TV in this account (a hash of both): where its My TVs row id is kept, on this computer only."""
+    mail = (S.link.account or {}).get("email")
+    return hashlib.sha256(f"{S.tv_key}|{mail}".encode()).hexdigest()[:32] if S.tv_key and mail else None
+
+
+def _keep_row(tv_id):
+    name = _row_name()
+    if not name or not tv_id:
+        return
+    rows = _rows()
+    rows[name] = tv_id
+    try:
+        (paths.data() / "linked-tvs.json").write_text(json.dumps(rows), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _town_weather(town):
+    """The account's town ({name, lat, lon}) as the home's weather setting, which also needs the time
+    zone: the nearest Open-Meteo match for the town's name. None when it cannot be looked up."""
+    if not town:
+        return None
+    try:
+        places = place_search(town["name"])["places"]
+    except TvError:
+        return None
+    near = sorted(places, key=lambda p: (p["lat"] - town["lat"]) ** 2 + (p["lon"] - town["lon"]) ** 2)
+    if not near or abs(near[0]["lat"] - town["lat"]) > 0.5 or abs(near[0]["lon"] - town["lon"]) > 0.5:
+        return None
+    return {"lat": town["lat"], "lon": town["lon"], "place": town["name"], "timezone": near[0]["timezone"]}
+
+
+def _register(strict=False):
+    """Tells the account about the connected TV. strict: a failure is raised (the link step on the last screen
+    shows it); otherwise None (a setup goes on without the account parts)."""
+    known = _known().get(S.ip) or {}
+    name = known.get("room") or (S.facts or {}).get("name") or "TV"
+    try:
+        if S.tv_key and steps.tv_key(need_tv()) != S.tv_key:
+            # the connection came back by itself and another TV has the address now
+            raise TvError("This computer is not connected to the TV. Find the TV again.", "no_tv")
+        reg = _account(lambda: studio.register_tv(S.link, tvprofile.clean(S.profile), name, _rows().get(_row_name() or "")))
+    except TvError as e:
+        if strict:
+            raise
+        S.account_error = str(e)
+        return None
+    _keep_row(reg.get("tv_id"))
+    return reg
+
+
+def _smart_choice(tv):
+    """S7: ask only when this computer has a Home Assistant to send to this TV AND the TV already has Couch TV (a set up again, where the
+    TV may hold a Home Assistant made on the TV itself, which neither Setup nor the account can see). A TV with none of our apps is sent it
+    without asking. Never raises: no answer means no question, and the safe side (keep what the TV has) holds in make_home."""
+    try:
+        tv_id = (S.link.tv or {}).get("tv_id") or _rows().get(_row_name() or "")
+        if not tv_id or smarthome.tv_section(tv_id) is None or not steps.had_couch_app(tv):
+            return {"ask": False}
+        return {"ask": True}
+    except Exception:
+        return {"ask": False}
+
+
+def _account(fn):
+    """A call with the account's sign in. When that ran out (2 hours, signed out on the website, a TV unlinked there)
+    Setup is signed out here too and says so, so the page can offer the code again instead of failing for ever."""
+    try:
+        return fn()
+    except TvError as e:
+        if e.code == "expired":
+            S.link = studio.Link()
+            raise TvError("Your sign in ended. Link again with a new code from the website.", "signed_out") from e
+        raise
+
+
+def _offer(acct, code=None, link=None):
+    """Shows an account as "Link as X?". Nothing is used up and Setup's own sign in is untouched until Yes."""
+    if not (acct or {}).get("email"):
+        raise TvError(studio.OLD_SITE, "studio_old")
+    _drop_offer()
+    S.offer = {"id": secrets.token_urlsafe(12), "account": acct, "code": code, "link": link}
+    return {"ask": _offer_view()}
+
+
+def _offer_view():
+    if not S.offer:
+        return None
+    now = S.link.account if S.link.token else None
+    return {"id": S.offer["id"], "account": S.offer["account"], "instead_of": now}
+
+
+def _drop_offer():
+    if S.offer and S.offer.get("link"):
+        studio.end(S.offer["link"])
+    S.offer = None
+
+
+def _say_yes(offer_id):
+    o = S.offer
+    if not o or not secrets.compare_digest(str(offer_id or "").encode(), o["id"].encode()):
+        raise TvError("That question is no longer open. Use the code again.", "no_offer")
+    if S.job.get("running"):
+        raise TvError("Still busy with the last step.", "busy")
+    new = o["link"]
+    if new is None:
+        new = studio.Link()
+        S.offer = None            # used once, whatever comes back
+        acct = studio.handoff(new, o["code"])
+        if S.job.get("running"):       # a step that began meanwhile keeps the account it began with
+            studio.end(new)
+            raise TvError("Still busy with the last step.", "busy")
+        if acct.get("email") != o["account"]["email"]:
+            studio.end(new)
+            raise TvError("That code is for another account now. Use a new code.", "other_account")
+    S.offer = None
+    if S.link.token:
+        studio.end(S.link)
+    S.link, S.health, S.account_error = new, None, None
+    # AirPlay 2 speakers heard on the Wi-Fi, by name only, so the editor and Rooms can pick them (lane C; in the background)
+    airplay_find.report_soon(S.link.token)
+    return {"account": S.link.account}
+
+
+def _link_now(progress):
+    """The last screen's "Link this TV": Couch TV is already on the TV, so nothing is installed. The account
+    gives the TV its link (and its design), the link goes into the app over ADB, and Setup tells the account
+    the TV is ready. One step for a person who finished the install before they signed in."""
+    tv = need_tv()
+    if not S.link.token:
+        raise TvError("Sign in to your Couch TV account first.", "no_account")
+    ver = steps.need_link_version(tv)          # before anything about the TV is sent
+    progress(0.2, "Linking the TV to your Couch TV account")
+    reg = _register(strict=True)
+    progress(0.6, "Sending the link to the TV")
+    new = {"link": reg["link"], "code": reg["code"]}
+    try:
+        took = steps.link_account(tv, new)
+    except TvError:
+        studio.report_done(S.link, False, ver, tvprofile.clean(S.profile), linked=new.get("said", False))
+        raise
+    progress(0.9, "Telling your account the TV is ready")
+    reported = studio.report_done(S.link, True, ver, tvprofile.clean(S.profile), linked=took)
+    return {"account": dict(_link_words(took, reported), design=reg["design"], reported=reported)}
+
+
+def _link_words(took, reported, wait_s=20):
+    """linked: only once it is known. The TV answered (True) and the account heard it, or the account saw the TV use
+    the link. "sent": it went to the TV and the account waits for the TV to check in."""
+    if took is True and reported:
+        return {"linked": True, "sent": False}
+    if not took:
+        return {"linked": False, "sent": False}
+    end = time.monotonic() + wait_s
+    while reported and time.monotonic() < end:
+        if studio.tv_seen(S.link):
+            return {"linked": True, "sent": False}
+        threading.Event().wait(4)
+    return {"linked": False, "sent": True}
+
+
+def _from_account(progress):
+    """Registers the connected TV with the signed in account and gets what goes onto it. A failure
+    here never stops the setup: Couch TV still goes on, without the account parts."""
+    progress(0.26, "Linking the TV to your Couch TV account")
+    reg = _register()
+    if reg is None:
+        return None
+    people, town = studio.setup_inputs(reg["home"])
+    return {"people": people, "weather": _town_weather(town), "design": reg["design"], "tv_id": reg.get("tv_id"),
+            "extras": {"link": reg["link"], "code": reg["code"]}}
 
 
 def place_search(q):
@@ -170,12 +437,89 @@ def place_search(q):
     return {"places": [p for p in out if p["timezone"]]}
 
 
+def _studio_url():
+    """Where Open Couch TV Studio goes (only a link the person opens; nothing is sent there)."""
+    try:
+        return studio.base()
+    except TvError:
+        return studio.DEFAULT_STUDIO
+
+
+def helper_state():
+    cfg = hconfig.load()
+    return {"mode": cfg["mode"], "autostart": hautostart.is_enabled(), "intent": S.intent, "smart_kind": S.smart_kind,
+            "can_autostart": True, "tvs": cfg["tvs"]}
+
+
+def helper_api(name, body):
+    """Extra features (Couch TV Helper): turn on, turn off, add a TV that needs it, start it now."""
+    if name == "state":
+        return helper_state()
+    if name == "intent":
+        want = body.get("intent")
+        if want == "helper":
+            S.intent = "helper"
+        elif want == "smart":    # couchtv://smart handed to this running Setup
+            kind = str(body.get("kind") or "")
+            S.intent, S.smart_kind = "smart", kind if kind in deeplink.SMART_KINDS else ""
+        elif want == "clear":    # the page took it
+            S.intent, S.smart_kind = None, ""
+        return {"ok": True}
+    if name == "add-tv":
+        ip, kind = home_ip(body), str(body.get("kind") or "")
+        if not hconfig.needs_helper(kind):
+            raise TvError("That TV does not need the helper.", "bad_kind")
+        hconfig.add_tv(ip, kind, str(body.get("name") or ""))
+        return {"ok": True}
+    if name == "on":
+        want = body.get("autostart") is True
+        hconfig.turn_on(want)
+        if want:
+            hautostart.enable()
+        else:
+            hautostart.disable()
+        S.intent = None
+        if body.get("start") is not False and not os.environ.get("COUCHTV_SETUP_NO_HELPER_START"):
+            _start_helper()
+        return helper_state()
+    if name == "off":
+        hautostart.disable()
+        hconfig.turn_off()
+        return helper_state()
+    raise TvError("No such step.", "404")
+
+
+def _start_helper():
+    """The helper is the same program started with --helper, apart from this page."""
+    import subprocess
+    exe = [sys.executable, "--helper"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "couchtv_setup", "--helper"]
+    subprocess.Popen(exe, stdin=subprocess.DEVNULL)
+
+
 def api(method, path, body):
     S.seen = time.time()
     if path == "/api/ping":
         return {"ok": True}
+    if path.startswith("/api/helper/"):
+        return helper_api(path[len("/api/helper/"):], body)
     if path == "/api/info":
-        return {"os": OS, "connected": bool(S.tv), "facts": S.facts, "route": S.route, "ip": S.ip}
+        return {"os": OS, "connected": bool(S.tv), "facts": S.facts, "route": S.route, "ip": S.ip, "profile": S.profile,
+                "helper": helper_state(), "features": FEATURES, "studio": _studio_url()}
+    if path == "/api/reset-tv":
+        # "Set up another TV": forget everything that belongs to the TV just done (the connection, its facts,
+        # its health report, its row in the account). The sign in and the helper stay as they are.
+        if S.job.get("running"):
+            raise TvError("Still busy with the last step. Wait for it to finish, then set up another TV.", "busy")
+        if S.tv:
+            try:
+                S.tv.close()
+            except Exception:
+                pass
+        S.tv = S.ip = S.route = S.facts = S.profile = S.live_apps = None
+        S.health = None
+        S.link.tv = None
+        S.job = {"running": False}
+        return {"ok": True}
     if path == "/api/quit":
         if S.job.get("running"):
             raise TvError("Still busy with the last step. Wait for it to finish, then close.", "busy")
@@ -185,12 +529,127 @@ def api(method, path, body):
         return S.job
     if path == "/api/scan":
         def scan(p):
+            fake = os.environ.get("COUCHTV_SETUP_FAKE_SCAN")
+
+            def enrich(tvs):
+                for t in tvs:
+                    t["profile"] = tvprofile.guess(t)
+                    t["route"] = guide.route_for(t)
+                return tvs
+
+            def early(rows):
+                # the TVs' own announcements are in: show them while the knocking goes on
+                p.job["partial"] = {"tvs": S.tv_seen.apply(enrich(rows), partial=True)}
+            diag = {}
+            if fake:
+                # development and screenshots: recorded answers ({"heard", "knocks", "dial", "confirmed"}),
+                # merged exactly as a real scan would be, and nothing is sent on the network
+                with open(fake, encoding="utf-8") as f:
+                    rec = json.load(f)
+                time.sleep(float(rec.get("delay", 0.5)))
+                tvs = finder.merge(rec.get("heard", []), [tuple(k) for k in rec.get("knocks", [])], rec.get("dial", {}),
+                                   _known(), rec.get("confirmed", {}))
+                diag["networks"] = []
+            else:
+                try:
+                    tvs = finder.scan(known=_known(), on_partial=early, diag=diag, hints=S.tv_seen.ips())
+                except Exception as e:
+                    diag.setdefault("error", str(getattr(e, "code", "") or "scan_failed"))
+                    scanlog.write(diag)
+                    raise
+            tvs = S.tv_seen.apply(enrich(tvs))
             known = _known()
-            tvs = finder.scan()
-            for t in tvs:
-                t["known"] = known.get(t["ip"])
-            return {"tvs": tvs, "networks": [str(n) for n in finder.home_networks()]}
+            if not fake:
+                _moved(tvs)
+                known = _known()
+                diag["shown"] = [{"ip": t["ip"], "status": t["status"], "stale": bool(t.get("stale"))} for t in tvs]
+                scanlog.write(diag)
+            # TVs set up from here before that cannot be seen now: the page names them and says how to wake them
+            return {"tvs": tvs, "networks": diag.get("networks", []), "asleep": finder.asleep(tvs, known)}
         return run_job("scan", scan)
+    if path == "/api/guide":
+        row = body.get("row") if isinstance(body.get("row"), dict) else {}
+        wireless = body.get("wireless") if isinstance(body.get("wireless"), bool) else None
+        kind = "fire" if body.get("kind") == "fire" else None
+        android = row.get("android_version") or body.get("android")
+        route = str(body.get("route") or "") or guide.route_for(row, android, kind, wireless)
+        if route not in ("ready", "pair", "allow", "fire", "choose"):
+            route = "choose"
+        return {"route": route, "steps": guide.steps(route, android, bool(body.get("google_tv")))}
+    if path == "/api/name-tv":
+        ip = home_ip(body)
+        room = str(body.get("room") or "").strip()[:30]
+        _remember(ip, room=room or None)
+        return {"ok": True}
+    if path == "/api/account":
+        return {"mode": studio.mode(), "studio": studio.base() if studio.mode() == "live" else None,
+                "account": S.link.account if S.link.token else None, "ask": _offer_view(),
+                "intent": S.intent, "smart_kind": S.smart_kind,
+                "handoff": bool(S.handoff), "tv": S.link.tv and {k: S.link.tv.get(k) for k in ("tv_id", "design")}}
+    if path == "/api/link-tv":
+        return run_job("link", _link_now)
+    if path in ("/api/handoff", "/api/handoff-in"):
+        code = studio.read_code(body.get("code"))
+        if path == "/api/handoff-in":
+            S.handoff = code or S.handoff   # from a second copy opened by a link: the page picks it up
+            return {"ok": bool(code)}
+        code = code or S.handoff
+        S.handoff = None
+        c, acct = studio.who(code)          # looked at, not used: the page asks "Link as X?"
+        return _offer(acct, code=c)
+    if path == "/api/link-yes":
+        return _say_yes(body.get("id"))
+    if path == "/api/link-no":
+        _drop_offer()
+        return {"ok": True}
+    if path == "/api/device/start":
+        S.device = studio.Link()
+        # silent: the person pressed "Link this TV" here and says Yes on the website ("Is this your TV?"), so
+        # Setup does not ask again when the website answers (no codes, mockup 1 of 27 Nov 2026)
+        S.device_silent = body.get("silent") is True
+        return studio.device_start(S.device, body.get("tv_name"))
+    if path == "/api/device/poll":
+        if not S.device:
+            raise TvError("Start signing in first.", "no_device")
+        got = studio.device_poll(S.device)
+        if got.get("pending"):
+            return got
+        link, S.device = S.device, None
+        if S.device_silent:
+            S.device_silent = False
+            if S.job.get("running"):
+                studio.end(link)
+                raise TvError("Still busy with the last step. Try Link this TV again in a moment.", "busy")
+            if S.link.token:
+                studio.end(S.link)
+            S.link, S.health, S.account_error = link, None, None
+            return {"account": S.link.account}
+        try:
+            return _offer(link.account, link=link)
+        except TvError:
+            studio.end(link)
+            raise
+    if path == "/api/sign-out":
+        if S.job.get("running"):
+            raise TvError("Still busy with the last step.", "busy")
+        studio.end(S.link)
+        _drop_offer()
+        S.link, S.health = studio.Link(), None
+        return {"ok": True}
+    if path == "/api/profile":
+        need_tv()
+        return {"profile": S.profile}
+    if path == "/api/health/preview":
+        # what a health report would hold, shown in full before the person says yes
+        tv = need_tv()
+        S.health = health.health_report(tv, (S.facts or {}).get("installed") or {})
+        return {"report": S.health, "can_send": bool(S.link.token and S.link.tv)}
+    if path == "/api/health/send":
+        if body.get("yes") is not True or not S.health:
+            raise TvError("Look at the report first, then press Send.", "no_ok")
+        out = _account(lambda: studio.send_health(S.link, S.health))
+        S.health = None
+        return out
     if path == "/api/look":
         ip = home_ip(body)
         r = finder.look(ip)
@@ -241,6 +700,9 @@ def api(method, path, body):
             r = finder.knock(ip, 5555, 2.0)
             if r and errors.is_local_network_block(r, dest=ip):
                 raise finder.blocked(r)
+            if r and finder.went_quiet(r):
+                # no answer at all: a TV asleep in standby (or gone to a new address), not a switch left off
+                raise TvError(errors.ASLEEP, "timeout", errors.detail(r))
             if r:
                 raise TvError("The TV is not letting computers in yet. Check USB debugging (on Fire TV: ADB debugging) "
                               "is switched on, as in the steps, then try again.", "closed", errors.detail(r),
@@ -255,15 +717,23 @@ def api(method, path, body):
         return run_job("connect", connect)
     if path == "/api/plan":
         tv = need_tv()
-        return {"items": steps.plan(tv, S.facts, ambient_off=bool(body.get("ambient_off", True)),
-                                    ontv_home_off=bool(body.get("ontv_home_off", True))), "facts": S.facts}
+        return {"items": steps.plan(tv, S.facts, ambient_off=bool(body.get("ambient_off", False)),
+                                    ontv_home_off=bool(body.get("ontv_home_off", True))), "facts": S.facts,
+                "smart_choice": _smart_choice(tv)}
+    if path.startswith("/api/live/"):
+        return live.route(path[len("/api/live/"):], body, S, need_tv)
+    if path.startswith("/api/perms/"):
+        from . import widgetperms
+        return widgetperms.route(path[len("/api/perms/"):], body, need_tv(), run_job)
+    if path.startswith("/api/tidy/"):
+        return tidy.route(path[len("/api/tidy/"):], body, need_tv(), run_job)
     if path == "/api/place":
         return place_search(body.get("q"))
     if path == "/api/setup":
         tv = need_tv()
         people = [str(x) for x in (body.get("people") or []) if isinstance(x, str)]
         weather = body.get("weather") if isinstance(body.get("weather"), dict) else None
-        ambient_off = bool(body.get("ambient_off", True))
+        ambient_off = bool(body.get("ambient_off", False))   # off unless asked (the Tidy up step owns this switch)
         ontv_off = bool(body.get("ontv_home_off", True))
 
         def setup(progress):
@@ -272,9 +742,40 @@ def api(method, path, body):
                 r["apk"] = {"version": "none", "sha256": "", "checked": "nothing installed"}
                 return r
             apk = release.get(release.HOME_APK, lambda f, m=None: progress(0.25 * f, m))
-            r = steps.make_home(tv, apk["path"], ambient_off=ambient_off, people=people, weather=weather,
-                                ontv_home_switch_off=ontv_off, progress=lambda f, m=None: progress(0.25 + 0.75 * f, m))
+            S.account_error = None
+            acct = _from_account(progress) if S.link.token else None
+            ppl, wx = people, weather
+            if acct:
+                a_people, a_weather = acct["people"], acct["weather"]
+                ppl = a_people or people          # the account's people win over names typed here
+                wx = a_weather or weather
+            try:
+                r = steps.make_home(tv, apk["path"], ambient_off=ambient_off, people=ppl, weather=wx,
+                                    ontv_home_switch_off=ontv_off, progress=lambda f, m=None: progress(0.27 + 0.73 * f, m),
+                                    account=acct and acct["extras"],
+                                    smart=smarthome.tv_section(acct and acct.get("tv_id")),
+                                    replace_ha=body.get("replace_ha") is True)   # N12: only this TV's room, only a TV set up here
+            except Exception:
+                if acct:
+                    studio.report_done(S.link, False, None, tvprofile.clean(S.profile), linked=acct["extras"].get("said", False))
+                raise
             r["apk"] = {k: apk[k] for k in ("version", "sha256", "checked")}
+            if r.get("front"):
+                progress(0.99, "Measuring how smoothly this TV draws Couch TV")
+                try:
+                    S.profile = dict(S.profile or {}, speed=health.speed_test(tv), couchtv=apk.get("version"))
+                    r["speed"] = S.profile["speed"]
+                except Exception:
+                    r["speed"] = None
+            if acct:
+                took = r.get("link") or False
+                reported = studio.report_done(S.link, r.get("front"), apk.get("version"), tvprofile.clean(S.profile),
+                                              linked=took or acct["extras"].get("said", False))
+                r["account"] = dict(_link_words(took, reported), design=acct["design"] if took else None,
+                                    people=len(ppl or []), town=(acct["weather"] or {}).get("place"), reported=reported,
+                                    error=(r.get("link_error") or {}).get("error"))
+            elif S.account_error:
+                r["account_error"] = S.account_error
             return r
         return run_job("setup", setup)
     if path == "/api/check":
@@ -294,19 +795,89 @@ def api(method, path, body):
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
                 return json.load(r)
+        except urllib.error.HTTPError as e:
+            # the TV answered: say what it said (429 after too many wrong codes: "Wait 10 min, then try again.")
+            try:
+                said = (json.loads(e.read().decode("utf-8", "replace")) or {}).get("error")
+            except Exception:
+                said = None
+            if said:
+                raise TvError(str(said)[:200], "remote_locked" if e.code == 429 else "remote_said") from e
+            raise TvError("The phone remote app on the TV is not answering yet. Open Couch TV on the TV once, then try again.",
+                          "remote_down") from e
         except Exception as e:
             raise TvError("The phone remote app on the TV is not answering yet. Open Couch TV on the TV once, then try again.",
                           "remote_down") from e
     if path == "/api/debug-off":
         tv = need_tv()
         steps.debugging_off(tv, S.route)
-        S.tv = None
+        S.tv, S.health = None, None
         return {"ok": True}
     if path == "/api/undo/plan":
         return steps.undo_plan(need_tv())
     if path == "/api/undo":
         tv = need_tv()
         return run_job("undo", lambda p: steps.undo(tv, p))
+    if path.startswith("/api/smart/"):
+        return smart_api(path[len("/api/smart/"):], body)
+    raise TvError("No such step.", "404")
+
+
+# ---- the Smart home step (smarthome.py; lane B, 28 Nov 2026). Nothing here touches a TV: it is all the home Wi-Fi and the account.
+def smart_api(name, body):
+    if name == "state":
+        out = {**smarthome.view(), "choices": smarthome.choices(), "account": None}
+        if S.link.token:
+            try:
+                out["account"] = _account(lambda: smarthome.account(S.link))
+            except TvError as e:
+                out["account_error"] = str(e)
+        out["air_from_ha"] = smarthome.air_from_ha(out.get("account"))
+        return out
+    if name == "find":
+        return run_job("smart-find", smarthome.find)
+    if name == "ha-start":
+        url = smarthome.ha_start(body.get("base"), S.port)
+        if not os.environ.get("COUCHTV_SETUP_NO_BROWSER"):
+            webbrowser.open(url)
+        return {"opened": True}
+    if name == "ha-token":
+        base, token = body.get("base"), body.get("token")
+        return run_job("smart-ha", lambda p: smarthome.ha_use(base, token))
+    if name == "hue":
+        addr = body.get("address")
+        return run_job("smart-hue", lambda p: smarthome.hue_pair(addr))
+    if name == "airtouch":
+        addr = body.get("address")
+        return run_job("smart-airtouch", lambda p: smarthome.airtouch_use(addr))
+    if name == "matter":
+        code = body.get("code")
+        tv = S.tv
+
+        def add(progress):
+            # the TV this Setup is connected to, when it has the on-TV app (it is then the Matter controller); else this computer's Helper
+            if tv is not None and body.get("on") != "computer":
+                try:
+                    has = steps.ONTV_PKG in steps._packages(tv)
+                except Exception:
+                    has = False
+                if has:
+                    progress(0.2, "Adding it on the TV")
+                    return smarthome.matter_add_tv(tv, code)
+            progress(0.2, "Adding it on this computer")
+            return smarthome.matter_add(code, progress)
+        return run_job("smart-matter", add)
+    if name == "save":
+        tvs = body.get("tvs")
+
+        def save(progress):
+            progress(0.2, "Saving to your account")
+            _account(lambda: smarthome.report(S.link))
+            return _account(lambda: smarthome.save(S.link, tvs))
+        return run_job("smart-save", save)
+    if name == "forget":
+        smarthome.SM.reset()
+        return smarthome.view()
     raise TvError("No such step.", "404")
 
 
@@ -369,6 +940,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path.startswith("/api/"):
             return self._send(405, {"error": "POST only"})
+        if path == "/ha/back":   # Home Assistant's own sign in page sends the browser back here (smarthome.ha_start)
+            ok, words = smarthome.ha_back(self.path.partition("?")[2])
+            page = ('<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><title>Couch TV Setup</title><link rel="stylesheet" href="/style.css"></head>'
+                    '<body><main><section class="sheet"><h1>%s</h1><p class="lead">%s</p></section></main></body></html>'
+                    % ("Connected" if ok else "Not connected", words.replace("<", "")))
+            return self._send(200, page.encode(), "text/html; charset=utf-8")
         name = "index.html" if path in ("", "/") else path.lstrip("/")
         f = (WEB / name).resolve()
         if WEB.resolve() not in f.parents or not f.is_file():
@@ -379,12 +956,57 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, raw, TYPES.get(f.suffix, "application/octet-stream"))
 
 
-def main():
+def main(argv=None):
+    # Opened by the website's "Set up my TV" link: hand the code to a Setup that is already running
+    # (then just show its page), or keep it for this run's page.
+    argv = argv if argv is not None else sys.argv
+    if "--bridge" in argv:      # the helper's child process: the bridge, inside this program
+        from .helper import bridge_proc
+        return bridge_proc.run_bridge()
+    if "--mcp" in argv:         # your own AI's way to the TV (live.py agent_lines): the TV's MCP server, on stdio
+        from .helper import bridge_proc
+        return bridge_proc.run_mcp()
+    if "--helper" in argv:      # Couch TV Helper: the bridge and the menu bar item, no setup page
+        from .helper import app as helper_app
+        return sys.exit(helper_app.run())
+    smart = deeplink.find_smart(argv)
+    if deeplink.find(argv) or smart is not None:   # couchtv://helper/on or couchtv://smart from the account page or designer
+        if smart is not None:
+            S.intent, S.smart_kind = "smart", smart
+            note = json.dumps({"intent": "smart", "kind": smart}).encode()
+        else:
+            S.intent = "helper"
+            note = b'{"intent":"helper"}'
+        try:
+            info = json.loads((paths.data() / linkin.RUNNING).read_text(encoding="utf-8"))
+            req = urllib.request.Request(f"http://127.0.0.1:{int(info['port'])}/api/helper/intent", data=note,
+                                         method="POST", headers={"Content-Type": "application/json", "X-Setup-Key": str(info["key"])})
+            with urllib.request.urlopen(req, timeout=3):
+                if not os.environ.get("COUCHTV_SETUP_NO_BROWSER"):
+                    webbrowser.open(f"http://127.0.0.1:{int(info['port'])}/")
+                return
+        except Exception:
+            pass
+    link = studio.url_in(argv)
+    code = studio.parse_url(link) if link else ""
+    if code:
+        running = linkin.hand_to_running(code)
+        if running:
+            if not os.environ.get("COUCHTV_SETUP_NO_BROWSER"):
+                webbrowser.open(running)
+            print("Couch TV Setup was already open, so the code went to it.")
+            return
+        S.handoff = code
+    try:
+        linkin.register_windows()
+    except OSError:
+        pass   # the link button then falls back to the typed code
     port = int(os.environ.get("COUCHTV_SETUP_PORT") or 0)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = Httpd(("127.0.0.1", port), Handler)
     S.httpd, S.port = httpd, httpd.server_address[1]
+    linkin.write_running(S.port, SECRET)
     url = f"http://127.0.0.1:{S.port}/"
-    print(f"couch-tv Setup is open in your browser: {url}")
+    print(f"Couch TV Setup is open in your browser: {url}")
     print("Keep this running until you are done. Press Close setup on the page, or Ctrl+C here, to stop.")
     if not os.environ.get("COUCHTV_SETUP_NO_BROWSER"):
         webbrowser.open(url)
@@ -395,7 +1017,7 @@ def main():
             now = time.time()
             if (S.seen is None and now - S.started > FIRST_S) or \
                     (S.seen is not None and now - S.seen > IDLE_S and not S.job.get("running")):
-                print("The setup page was closed, so couch-tv Setup has stopped.")
+                print("The setup page was closed, so Couch TV Setup has stopped.")
                 httpd.shutdown()
                 return
     threading.Thread(target=stop_when_closed, daemon=True).start()
@@ -404,5 +1026,6 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        linkin.clear_running()
         if S.tv:
             S.tv.close()

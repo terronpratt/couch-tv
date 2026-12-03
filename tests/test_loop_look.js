@@ -94,8 +94,10 @@ const context = {
   t: (k) => ({ video_card: 'Video', live_card: 'Live' }[k] || k),
   esc: (v) => String(v == null ? '' : v), slim: (u) => u, iconUrl: (pkg) => (pkg ? 'icon:' + pkg : null),
   renderPeople() {}, addCards() {}, kids: false, kidsOn: () => context.kids, idleAmbientActive: false, npVisible: () => false, gridKey: (a) => 'app:' + a.package,
+  // trending on your apps (off here): no tiles after the custom cards
+  TREND_SHOWN: [], trendList: () => [], extraCount: () => context.CARDS.length,
   whoIndex: () => 0, peopleCount: () => 1, scrollShelf() {},
-  API: '', HOME: {}, ST: {}, TV: null, MOCK: false, LIGHTER: false, SUN_SYNC: false, LOOP: false, NIGHT: true, OLED: false, THEME: 'night',
+  API: '', HOME: {}, ST: {}, TV: null, MOCK: false, LIGHTER: false, SUN_SYNC: false, LOOP: false, NIGHT: true, KW_POSTER: false, LOCAL_SPOTIFY: false, SPOTIFY: {}, appLogo: () => null, logoMark: (pkg, cls, h, w, err) => (pkg ? '<img class="' + cls + '" src="icon:' + pkg + '" alt="" data-err="' + err + '">' : ''), OLED: false, THEME: 'night',
   KEEP_MAX: 10, KW_ON: true, CARDS: [], SHELF_FOLLOW: false, lift: null, touched: true,
   PEOPLE: [{ id: 'p1', name: 'Person 1' }], who: 'p1',
   data: { shows: [], showsBy: { p1: [] }, videosBy: { p1: [] }, apps: [], weather: null },
@@ -508,9 +510,9 @@ const tick = () => new Promise((r) => setImmediate(r));
   assert(/DOCK_BANNERS = NIGHT && !LOOP && /.test(source) && /if \(LOOP\) DOCK_MAC = false;/.test(source));
   assert(/function updateAmbientWeather\(\) \{\n\s*if \(LOOP\) \{ loopTick\(\); return; \}/.test(source), 'the clock tick and a new weather reading check the phase and the accent');
   assert(/if \(LOOP\) document\.querySelector\("\.top-left"\)\.appendChild\(\$\("np"\)\);[^\n]*\n\s*else if \(NIGHT\) \$\("np-slot"\)\.appendChild\(\$\("np"\)\);/.test(source), 'Now playing is a line at the top left; Night keeps its card');
-  assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on\);/.test(source), 'renderNp (Night look) as it was');
+  assert(/var anyone = rowHasCards\(\);\n\s*\$\("shelf-section"\)\.classList\.toggle\("empty", !anyone && !on && !extraCount\(\)\);/.test(source), 'renderNp (Night look) as it was, with custom cards and trending keeping the row');
   // app.css: the look's section, no filter in it, the scrim, the ring, the clock, the Lighter durations
-  const sec = css.slice(css.indexOf('/* ================= The Loop look'));
+  const secStart = css.indexOf('/* ================= The Loop look'), sec = css.slice(secStart, css.indexOf('html.shabbat-mode', secStart));   // the Shabbat rules after it are not the Loop look's
   assert(sec.length > 1000, 'app.css has the Loop section');
   assert(!/(?<!backdrop-)filter:(?! none)/.test(sec), 'no filter in the Loop look');
   assert(/html\.theme-loop \*, html\.theme-loop \*::before, html\.theme-loop \*::after \{ -webkit-backdrop-filter: none !important; backdrop-filter: none !important; \}/.test(sec));
@@ -572,8 +574,8 @@ const tick = () => new Promise((r) => setImmediate(r));
   assert(/^\.loop-glass \{[^}]*transition: opacity 400ms ease; \}/m.test(sec), 'and fades back with them');
   // Home settings, Look: no Glass or Mac-style dock row in Loop (neither does anything there)
   assert(/if \(!LOOP\) rows\.push\(\{ kind: "cycle", key: "glass",/.test(source), 'no Glass row in Loop');
-  assert(/if \(NIGHT && !LOOP\) rows\.push\(\{ kind: "toggle", key: "dock-mac",/.test(source), 'no Mac-style dock row in Loop');
-  // a couch-tv Studio design does not start in the Loop look (the Loop look wins); in the other looks as before
+  assert(/if \(NIGHT && !LOOP\) rows\.push\((heldByLighter\()?\{ kind: "toggle", key: "dock-mac",/.test(source), 'no Mac-style dock row in Loop');
+  // a Couch TV Studio design does not start in the Loop look (the Loop look wins); in the other looks as before
   assert(/var designOn = typeof CouchDesign !== "undefined" && !!\(GATE\.design \|\| GATE\.preview\);\n(\s*\/\/[^\n]*\n)*\s*if \(designOn && LOOP\) \{ designOn = false; console\.log\(/.test(source), 'no design in Loop');
   assert(source.indexOf('if (designOn && LOOP)') < source.indexOf('if (designOn && typeof CouchDesigner !== "undefined") CouchDesigner.lockPage'), 'decided before the page policy and CouchDesign.start');
   assert(source.indexOf('if (designOn) CouchDesign.start(CFG.design') > 0);
@@ -591,9 +593,9 @@ const tick = () => new Promise((r) => setImmediate(r));
   assert(/no scrim\n[^\n]*baked in, so it looks brighter than the TV's/.test(mock), 'mock.js says its cut-out has no scrim');
   ['look_loop', 'live_card', 'video_card'].forEach(function (k) {
     const count = (i18n.match(new RegExp('\\b' + k + ':', 'g')) || []).length;
-    assert.strictEqual(count, 16, `${k} must exist in all 16 languages (found ${count})`);
+    assert.strictEqual(count, 17, `${k} must exist in all 17 languages (found ${count})`);
   });
-  assert.strictEqual((i18n.match(/look_loop: "Loop"/g) || []).length, 16, 'Loop is a name, the same everywhere');
+  assert.strictEqual((i18n.match(/look_loop: "Loop"/g) || []).length, 17, 'Loop is a name, the same everywhere');
 
   // ---------------- depth: the moving cut-out over the clock (docs/LOOP.md, the depth effect) ----------------
   const META = { still: true, seconds: 34, fps: 30, zoom: 0.06, sway: 0.3, fg: { x: 480, y: 162, w: 960, h: 318 } };
@@ -753,7 +755,7 @@ const tick = () => new Promise((r) => setImmediate(r));
   // ---------------- a design in the Loop look: the preview opens in Night, a code switches to Night, the row says so ----------------
   assert(/if \(THEME === "loop" && GATE\.preview\) THEME = "night";/.test(source), 'Studio\'s preview opens in Night');
   assert(/if \(LOOP\) \{ ST\.look = "night"; keep\("tvhome\.look", "night"\); saveSettings\(\); \}/.test(source), 'a design got by code switches the home to Night');
-  assert(/if \(CFG\.design && LOOP\) rows\.push\(\{ kind: "action", key: "dz-loop"/.test(source) && /else if \(CFG\.design && typeof CouchDesign !== "undefined" && CouchDesign\.settingsRow\)/.test(source), 'in Loop the design row says where it shows, not On');
+  assert(/if \(on && has && !held && CFG\.design && LOOP\) rows\.push\(\{ kind: "action", key: "dz-loop"/.test(source), 'in Loop the design row says where it shows');
 
   // ---------------- the dock centred; the More apps panel keeps its full width; down finds the nearest tile ----------------
   assert(/html\.theme-loop \.apps \{ top: auto; bottom: 3\.5rem; left: 50%; right: auto; transform: translateX\(-50%\); \}/.test(sec), 'the dock is centred');
@@ -793,9 +795,10 @@ const tick = () => new Promise((r) => setImmediate(r));
 console.log('Loop look version tests passed.');
 
 // a Loop card's picture that never loads (kwArtRetry gives up after six tries): the plate with the app's icon,
-// like a card that had no picture; a Night card's picture is left as it was
+// like a card that had no picture; any other card's picture gives way to the show's title (g03: it was left
+// as an empty tile; with an app it first tries the app's banner, see tests/test_social_bugs_browser.mjs)
 {
-  const w = {}, ctx = { window: w, setTimeout: () => 0, document: { documentElement: { contains: () => true } } };
+  const w = {}, ctx = { window: w, setTimeout: () => 0, iconUrl: () => null, document: { documentElement: { contains: () => true }, createElement: (t) => el(t) } };
   vm.createContext(ctx);
   vm.runInContext(part('  var ART_RETRY_MS', '  function glassSetting()'), ctx);
   const card = (cls) => {
@@ -804,6 +807,7 @@ console.log('Loop look version tests passed.');
     badge.className = 'lbadge';
     box.appendChild(img); box.appendChild(badge);
     box.querySelector = (q) => (q === '.lbadge' ? badge : null);
+    box.replaceChild = (nw, old) => { const i = box.children.indexOf(old); box.children[i] = nw; nw.parentNode = box; old.parentNode = null; };
     img.setAttribute('src', 'http://x/a.jpg');
     return { box, img, badge };
   };
@@ -816,7 +820,7 @@ console.log('Loop look version tests passed.');
   assert.strictEqual(c.badge.className, 'picon', 'the badge is the plate\'s icon');
   const n = card('');
   for (let i = 0; i < 7; i++) w.kwArtRetry(n.img);
-  assert(n.box.children.includes(n.img) && n.badge.className === 'lbadge', 'a picture outside a Loop card stays');
+  assert(!n.box.children.includes(n.img) && n.box.children[0].className === 'no-art' && n.badge.className === 'lbadge', 'a picture outside a Loop card gives way to the title');
   console.log('Loop card picture fallback tests passed.');
 }
 
@@ -828,8 +832,8 @@ console.log('Loop look version tests passed.');
   np.getBoundingClientRect = () => rect(96, 76, 565, 32);
   const ctx = {
     document: { documentElement: { dir: 'ltr' } }, touched: false,
-    LOOP: true, NIGHT: true, expanded: false, AMBIENT_MUSIC: false, music: { state: 'playing' }, lift: null,
-    zone: 'shelf', s: 0, g: 0, qi: 0, pi: 0, npI: 1, GRID_COLS: 12, people: 1, quick: 2, reach: true,
+    LOOP: true, NIGHT: true, footballEnabled: false, LOCAL_SPOTIFY: false, SPOTIFY: {}, npSub: "btns", npScrubPos: 0, expanded: false, AMBIENT_MUSIC: false, music: { state: 'playing' }, lift: null,
+    zone: 'shelf', s: 0, g: 0, qi: 0, pi: 0, npI: 1, currentNpBtns: [], GRID_COLS: 12, people: 1, quick: 2, reach: true,
     shelfEls: [1, 2, 3, 4, 5], gridItems: [], PEOPLE: [{ id: 'a' }, { id: 'b' }],
     gridEls: Array.from({ length: 6 }, (_, i) => ({ getBoundingClientRect: () => rect(564 + i * 136, 912, 112, 112) })),
     $: (id) => (id === 'np' ? np : null),
@@ -888,10 +892,25 @@ console.log('Loop look version tests passed.');
     const els2 = { date, quick: el('div'), qbtns: box(o.q), people: box(o.people || rect(0, 0, 0, 0)), np };
     const ctx = { LOOP: o.loop !== false, NIGHT: true, innerWidth: 1920, document: { documentElement: { dir: o.rtl ? 'rtl' : 'ltr' } }, $: (id) => els2[id] };
     vm.createContext(ctx);
-    vm.runInContext(part('  function fitDate() {', '  // Sun-synchronized'), ctx);
-    ctx.fitDate();
+    vm.runInContext(part('  function fitDateNow() {', '  // Sun-synchronized'), ctx);
+    ctx.fitDateNow();
     return [date.style.left || '', date.style.right || ''];
   };
+  // fitDate itself only books the next frame, once however often it is asked before then (measuring lays
+  // the page out, and the start asked eight times while it was still building it)
+  {
+    const frames = [], runs = [];
+    const ctx = { requestAnimationFrame: (f) => { frames.push(f); return frames.length; } };
+    vm.createContext(ctx);
+    vm.runInContext(part('  var fitDateFrame = 0;', '  function fitDateNow() {'), ctx);
+    ctx.fitDateNow = () => runs.push(1);
+    ctx.fitDate(); ctx.fitDate(); ctx.fitDate();
+    assert.deepStrictEqual([frames.length, runs.length], [1, 0], 'three asks, one frame booked, nothing measured yet');
+    frames[0]();
+    assert.strictEqual(runs.length, 1, 'the frame measures once');
+    ctx.fitDate();
+    assert.strictEqual(frames.length, 2, 'asked again after that frame: a new one');
+  }
   const DATE = rect(537, 72, 1384, 112), Q = rect(1760, 64, 1824, 128);
   assert.deepStrictEqual(run({ date: DATE, q: Q }), ['', ''], 'no song: centred');
   assert.deepStrictEqual(run({ date: DATE, q: Q, np: rect(96, 76, 661, 108) }), ['685px', '184px'],
@@ -910,7 +929,7 @@ console.log('Loop look version tests passed.');
   ctx.npFit('a'); ctx.npFit('a'); ctx.npFit(''); ctx.npFit('');
   assert.strictEqual(calls.length, 2, 'once per change, not on every key press');
   ctx.LOOP = false; ctx.npFit('b'); assert.strictEqual(calls.length, 2, 'only in the Loop look');
-  assert(/if \(!on\) \{ el\.innerHTML = ""; npFit\(""\); return; \}/.test(source) && /npFit\(\[music\.title, music\.artist \|\| music\.album \|\| "", btns\.length\]\.join\("\\n"\)\);\n  \}/.test(source), 'renderNp refits the date line');
+  assert(/if \(!on\) \{[^}]*el\.innerHTML = "";[^}]*npFit\(""\);\s*(?:npLiftFit\(\);\s*)?return;\s*\}/.test(source) && /npFit\(\[music\.title, music\.artist \|\| music\.album \|\| "", btns\.length\]\.join\("\\n"\)\);\n(?:    npLiftFit\(\);\n)?  \}/.test(source), 'renderNp refits the date line (and, since P3a, the lift of the now playing card)');
   assert(/renderPop\(\);\n\s*if \(LOOP && npVisible\(\)\) fitDate\(\);/.test(source), 'so does renderPeople');
   console.log('Loop date line and Now playing tests passed.');
 }

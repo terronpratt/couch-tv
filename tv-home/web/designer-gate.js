@@ -1,14 +1,14 @@
-// couch-tv Studio is opt in. Until the person at the TV turns it on, the home is exactly the home it was
-// before couch-tv Studio existed: no design is drawn, design.js is never started, no widget mode, no
+// Couch TV Studio is opt in. Until the person at the TV turns it on, the home is exactly the home it was
+// before Couch TV Studio existed: no design is drawn, design.js is never started, no widget mode, no
 // extra page policy, no "Use this design?" question for a design nobody asked for, and nothing is
 // asked of any server. Updating couch-tv (the app or the bridge) never switches it on.
 //
 // It comes on in one of three ways, each a choice made at the TV:
-//   1. Home settings, couch-tv Studio, Turn on couch-tv Studio;
+//   1. Settings, More, Designs, Turn on Couch TV Studio;
 //   2. getting a design by code there (typing the code is asking for it);
 //   3. "Use this design" on the question a design in config.json brings (Keep my home, or Back,
 //      leaves everything as it was, and the TV does not ask about that design again).
-// Home settings, couch-tv Studio, Back to my classic home switches it off in one step, and it stays
+// Settings, More, Designs, the Your design switch turns it off in one step, and it stays
 // off whatever design arrives later (a design in config.json included) until it is turned on again.
 // The design it had is kept, so turning it on again brings it back.
 //
@@ -19,13 +19,16 @@
   var KEY = "tvhome.designer";
   // where "Get a design" and "Share this home" go when config.json names no design_store
   var DEFAULT_STORE = "https://tvdesigner.sites.underseage.studio";
-  var DESIGNER_PAGE = DEFAULT_STORE + "/design/";
+  // the Couch TV Studio website a person opens (its old address, DEFAULT_STORE, now forwards there): the links
+  // and codes the TV shows point here; the store's own calls still go to DEFAULT_STORE
+  var STUDIO_SITE = "https://couchtv.joshuaseage.com";
+  var DESIGNER_PAGE = STUDIO_SITE + "/design/";
 
   // What the home gets, from what it knows. o: {
   //   choice: "on" | "off" | null (the kept choice),
   //   cfgDesign: config.json's "design" (or null), got: a design got by code (or null),
-  //   preview: couch-tv Studio's own preview of this page (?designer=1, or ?mock with ?design=local) }
-  // Answers { on, design, fromCode }: on is whether couch-tv Studio counts as on; design is what to hand
+  //   preview: Couch TV Studio's own preview of this page (?designer=1, or ?mock with ?design=local) }
+  // Answers { on, design, fromCode }: on is whether Couch TV Studio counts as on; design is what to hand
   // to design.js (null: design.js is not started at all).
   function decide(o) {
     o = o || {};
@@ -43,9 +46,9 @@
 
   function readChoice(v) { return v === "on" || v === "off" ? v : null; }
 
-  // Whether Home settings shows couch-tv Studio as on. The choice just made at the TV wins: decide()
-  // is only worked out when the home starts, so straight after Turn on couch-tv Studio the row still
-  // read "Off" under "couch-tv Studio is on" (a TCL, 19 Nov 2026).
+  // Whether Home settings shows Couch TV Studio as on. The choice just made at the TV wins: decide()
+  // is only worked out when the home starts, so straight after Turn on Couch TV Studio the row still
+  // read "Off" under "Couch TV Studio is on" (a TCL, 19 Nov 2026).
   function shownOn(choice, gateOn, designOn) {
     choice = readChoice(choice);
     if (choice) return choice === "on";
@@ -53,7 +56,7 @@
   }
 
   // The page policy a design runs under (it used to sit in index.html for everyone). Only once
-  // couch-tv Studio hands design.js a design: a home without one keeps exactly the rules it always had.
+  // Couch TV Studio hands design.js a design: a home without one keeps exactly the rules it always had.
   // No inline script, no eval, no plugins, no outside scripts but Spotify's player. Pictures and
   // videos may come from https (posters, photos and video links set in Home settings; a design
   // carries none: design.js refuses outside links), the launcher's own tvos.invalid host, and this
@@ -95,6 +98,6 @@
     return true;
   }
 
-  window.CouchDesigner = { KEY: KEY, DEFAULT_STORE: DEFAULT_STORE, DESIGNER_PAGE: DESIGNER_PAGE, POLICY: POLICY,
+  window.CouchDesigner = { KEY: KEY, DEFAULT_STORE: DEFAULT_STORE, STUDIO_SITE: STUDIO_SITE, DESIGNER_PAGE: DESIGNER_PAGE, POLICY: POLICY,
     decide: decide, readChoice: readChoice, shownOn: shownOn, lockPage: lockPage, policy: policy };
 })();

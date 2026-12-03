@@ -49,19 +49,24 @@
     INFO.scenes = Array.isArray(INFO.scenes) ? INFO.scenes : [];
     // the smart home widgets (HomeAssistant.kt info()): names and entities only
     ["controls", "cameras", "sensors", "speakers"].forEach(function (k) { INFO[k] = Array.isArray(INFO[k]) ? INFO[k] : []; });
+    // Matter devices shared from Google Home, Apple Home, SmartThings or Alexa (matter.js): the same lists
+    if (window.CouchMatter) window.CouchMatter.merge(INFO);
+    INFO.controls = INFO.controls.filter(houseSafe); INFO.scenes = INFO.scenes.filter(houseSafe);
+    // only this TV's room (setRoom): the launcher and the home computer leave the rest out too, this catches Matter and anything merged here
+    INFO.climate = INFO.climate.filter(inRoom); INFO.controls = INFO.controls.filter(inRoom); INFO.speakers = INFO.speakers.filter(inRoom);
     INFO.energy = INFO.energy === true; INFO.doorbell = INFO.doorbell === true; INFO.doorbell_camera = INFO.doorbell_camera === true;
     return INFO;
   }
   // anything at all set up for this TV (the widgets need no climate or scenes)
   function enabled() {
-    if (!native()) return false;
+    if (!native() && !matterOn()) return false;
     var i = info();
     return i.climate.length > 0 || i.scenes.length > 0 || i.controls.length > 0 || i.cameras.length > 0 || i.sensors.length > 0 ||
       i.speakers.length > 0 || i.energy || i.doorbell;
   }
   // The tile shows only when there is something for this screen (a doorbell alone has no screen).
   function available() {
-    if (!native()) return false;
+    if (!native() && !matterOn()) return false;
     var i = info();
     return i.climate.length > 0 || i.scenes.length > 0;
   }
@@ -76,7 +81,139 @@
     return DIRECT.api("POST", "/api/ha", { action: action, entity: entity || "", value: value == null ? "" : String(value) }, 20000)
       .then(function (r) { return r && r.result && typeof r.result === "object" ? r.result : { ok: false }; }, function () { return { ok: false, error: "bridge" }; });
   }
+  // Nothing that opens the house ever shows on the TV: a lock, an alarm, a garage door, gate or door,
+  // nor a scene or script named for one (HomeAssistant.kt and bridge/smarthome.py OPENS_HOUSE, the same
+  // words). A blind Home Assistant itself calls a garage door, gate or door comes back "blocked" when it
+  // is read: from then on it is left out of every list too (Control Centre, its pick list, the phone).
+  // the same test as bridge/smarthome.py OPENS_HOUSE (and HaReadings.kt, home-config.py), written without
+  // lookbehind for older TV browsers: garage, gate, door, lock, alarm or disarm anywhere in a blind's,
+  // switch's, script's or scene's id, joined words too (frontgate, backdoor, smartlock, unlock), but not
+  // gateway, doorbell, indoor, outdoor, clock or block; and every lock and alarm panel
+  // (tests/fixtures/opens_house_ids.json holds the ids every copy is tested with)
+  function opensHouse(e) {
+    e = String(e || "");
+    if (/^(lock|alarm_control_panel)\./.test(e)) return true;
+    if (!/^(cover|switch|script|scene)\.[a-z0-9_]*$/.test(e)) return false;
+    var re = /garage|gate|door|lock|alarm|disarm/g, m, w, i, after;
+    while ((m = re.exec(e))) {
+      w = m[0]; i = m.index; after = e.slice(i + w.length); re.lastIndex = i + 1;
+      if (w === "gate" && after.slice(0, 3) === "way") continue;
+      if (w === "door" && (after.slice(0, 4) === "bell" || /[._](in|out)$/.test(e.slice(0, i)))) continue;
+      if (w === "lock" && /[._][cb]$/.test(e.slice(0, i))) continue;
+      return true;
+    }
+    return false;
+  }
+  var OPENERS = {};
+  // G11 (lane B, 28 Nov 2026): a cover, switch, script or scene NAMED for a garage, gate, door, lock or alarm in any language the home
+  // speaks ("Garagentor", "Puerta del garaje", "Alarme maison") never shows, whatever its id. Matter's words (bridge/matter.py
+  // OPENS_HOUSE_WORDS) plus alarm words, matched against whole words without lookbehind or Unicode classes (older TV browsers);
+  // tests/fixtures/opens_house_names.json is every copy's test.
+  var NAME_WORDS = ["garages?", "gates?", "doors?", "locks?", "garagen.*", "tore?", ".*(?:tür|tuer)(?:e|en)?", ".*schlo(?:ss|ß)", ".*(?:einfahrts|hof|garten|roll|schiebe|flügel|fluegel)tore?", "(?:voor|achter|garage|zij|tuin|schuif|kantel|rol|kelder|balkon|terras)?deur(?:en)?", "(?:garage|toegangs|tuin|rol|schuif|inrit)?poort(?:en)?", "slot(?:en)?", "(?:tuin|toegangs|schuif|draai|inrit)?hek(?:ken)?", "portails?", "portes?", "serrures?", "barrières?", "garajes?", "cocheras?", "puertas?", "port[oó]n(?:es)?", "verjas?", "cerraduras?", "cancelas?", "cerrojos?", "portas?", "portone", "portoni", "cancell[oi]", "serratur[ae]", "basculante", "garage[mn]s?", "port[ãa]o", "port[õo]es", "fechaduras?", "garaj.*", "kap[ıi].*", "kilit.*", "kilid.*", "gara[žżz].*", "kapij.*", "vrata", "brav[au]", "bram(?:a|y|ę|ie|ą|ka|ki|kę)?", "drzwi", "zam(?:ek|ka|ku|ki|kiem)", "gar[áa][žz].*", "br[áa]n(?:a|y|u|ou|ě)", "dve[řr].*", "z[áa]m(?:ek|ku|ky|kem)", "[הבלמו]?(?:מוסך|שער|דלת|מנעול)", "(?:ال)?(?:مرآب|كراج|جراج|بوابة|باب|قفل)", "alarm.*", "allarm[ei]", "disarm.*", "[הבלמו]?אזעק.*", "(?:ال)?إنذار.*"];
+  var NAME_RE = new RegExp("^(?:" + NAME_WORDS.join("|") + ")$", "i");
+  function nameOpensHouse(name) {
+    if (!name) return false;
+    var s = String(name).replace(/([a-z\u00e0-\u00ff])([A-Z\u00c0-\u00de])/g, "$1 $2").replace(/[\d_]+/g, " ");
+    return s.split(/[\s.,;:!?'"()\[\]{}\/\\+&*#@%=<>|~`^\-]+/).some(function (w) { return !!w && NAME_RE.test(w); });
+  }
+  function namedOpener(e, name) { return /^(cover|switch|script|scene)\./.test(e) && nameOpensHouse(name); }
+  function houseSafe(x) { var e = x && typeof x.entity === "string" ? x.entity : ""; return !!e && !x.blocked && !OPENERS[e] && !opensHouse(e) && !namedOpener(e, x.name); }
+  function safeControls(r) {
+    if (!r || !r.ok || !Array.isArray(r.controls)) return r;
+    r.controls.forEach(function (c) { if (c && c.blocked && typeof c.entity === "string") OPENERS[c.entity] = true; });
+    if (INFO) INFO.controls = INFO.controls.filter(houseSafe);
+    r.controls = r.controls.filter(houseSafe);
+    return r;
+  }
   function ask(action, entity, value) {
+    if (ROOM && entity && ROOM_ONE.indexOf(action) >= 0 && !roomAllows(ROOM, entity)) return Promise.resolve({ ok: false, error: "refused" });
+    if (action === "controls") return askMatter(action, entity, value).then(safeControls).then(roomed);
+    if (action === "scene") return askMatter(action, entity, value).then(function (r) { return sceneRefused(entity, r); });
+    return askMatter(action, entity, value).then(roomed);
+  }
+
+  // ---------------- rooms per TV (Phase 2 lane B, 28 Nov 2026) ----------------
+  // The account says which air con, lights and speakers this TV may see (details.rooms[<this TV>], set in Couch TV Setup or the account).
+  // app.js hands it over with setRoom. The one rule every copy follows (HomeAssistant.kt RoomCap, bridge/rooms.py, Setup's smarthome.py,
+  // the account's lib/home-v2.mjs; tests/fixtures/room_caps.json): no room or a name only, everything; only climate.*, light.* and
+  // media_player.* are capped; an AirTouch zone "airtouch_2" is climate.airtouch_2; "only" caps all three to their lists, otherwise
+  // a kind is capped only when it has a list.
+  var ROOM = null, ROOM_SIG = "", ROOM_API = null;
+  var ROOM_ONE = ["temp", "mode", "fan", "on", "off", "set", "volume", "playpause", "history"];
+  function roomAllows(room, entity) {
+    var e = String(entity || ""), d = e.split(".")[0];
+    if (!room || typeof room !== "object" || ["climate", "light", "media_player"].indexOf(d) < 0) return true;
+    var zones = Array.isArray(room.zones) ? room.zones.map(function (z) { z = String(z); return z.indexOf(".") >= 0 ? z : "climate." + z; }) : null;
+    var lists = {
+      climate: Array.isArray(room.climate) || zones ? (Array.isArray(room.climate) ? room.climate : []).concat(zones || []) : null,
+      light: Array.isArray(room.lights) ? room.lights : null,
+      media_player: Array.isArray(room.speakers) ? room.speakers : null
+    };
+    var l = lists[d];
+    if (!l) return room.only !== true;
+    return l.indexOf(e) >= 0;
+  }
+  function inRoom(x) { return !ROOM || !(x && typeof x.entity === "string") || roomAllows(ROOM, x.entity); }
+  function roomed(r) {
+    if (!ROOM || !r || typeof r !== "object") return r;
+    ["rooms", "controls", "speakers"].forEach(function (k) { if (Array.isArray(r[k])) r[k] = r[k].filter(inRoom); });
+    return r;
+  }
+  // a room that caps something, checked, or null
+  function cleanRoom(room) {
+    if (!room || typeof room !== "object") return null;
+    var o = {}, any = false;
+    if (room.only === true) { o.only = true; any = true; }
+    ["climate", "lights", "speakers", "zones"].forEach(function (k) {
+      if (!Array.isArray(room[k])) return;
+      o[k] = room[k].filter(function (e) { return typeof e === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(e); }).slice(0, 16);
+      any = true;
+    });
+    return any ? o : null;
+  }
+  function pushRoom() {
+    var n = window.TVHA;
+    if (n && n.setupRoomFromAccount) setupAsk(function (id) { n.setupRoomFromAccount(id, JSON.stringify(ROOM)); });
+    var api = (BRIDGE && BRIDGE.api) || ROOM_API;
+    if (api) api("POST", "/api/ha/room", { room: ROOM }, 15000).then(function () { if (BRIDGE) bridgeInfo(); }, function () {});
+  }
+  function setRoom(room) {
+    var r = cleanRoom(room), sig = JSON.stringify(r);
+    if (sig === ROOM_SIG) return;
+    ROOM = r; ROOM_SIG = sig;
+    pushRoom();
+    reload();
+  }
+  // a scene or script picked earlier that the TV or computer refuses to run (it opens the house): its
+  // button goes from every list at once, as the bridge's info() leaves it out from then on
+  function sceneRefused(entity, r) {
+    if (r && r.ok === false && r.error === "refused" && typeof entity === "string" && entity) {
+      OPENERS[entity] = true;
+      if (INFO) INFO.scenes = INFO.scenes.filter(houseSafe);
+      changed("info", native() ? native().info() : "");
+    }
+    return r;
+  }
+  function matterOn() { return !!(window.CouchMatter && window.CouchMatter.on()); }
+  // a Matter device goes to its controller (matter.js); a list (rooms, switches, sensors) is the
+  // launcher's or bridge's with Matter's added, the way the computer's Hue and AirTouch are
+  function askMatter(action, entity, value) {
+    var M = window.CouchMatter;
+    if (!M || !M.on()) return askAny(action, entity, value);
+    if (entity && M.owns(entity)) return M.ask(action, entity, value);
+    var key = M.reads(action);
+    if (!key || entity) return askAny(action, entity, value);
+    var home = native() ? askAny(action, "", value) : Promise.resolve({ ok: false, error: "off" });
+    return Promise.all([home, M.read(action)]).then(function (a) {
+      var list = { rooms: "climate", controls: "controls", sensors: "sensors" }[key];
+      var mine = a[0] && a[0].ok ? (a[0][key] || []).filter(function (x) { return !(x && M.owns(x.entity)); })
+        : info()[list].filter(function (x) { return !M.owns(x.entity); }).map(function (x) { return { entity: x.entity, name: x.name, ok: false }; });
+      var far = a[1] && a[1].ok ? a[1][key] || [] : [];
+      if (!(a[0] && a[0].ok) && !(a[1] && a[1].ok)) return a[0] || { ok: false };
+      var o = { ok: true }; o[key] = mine.concat(far); return o;
+    });
+  }
+  function askAny(action, entity, value) {
     if (DIRECT && window.TVHA) {
       if (DIRECT_RE.test(entity || "")) return askBridge(action, entity, value);
       if (action === "climate" || action === "controls") {
@@ -352,9 +489,10 @@
   function poll() {
     if (!enabled() || document.hidden) return;
     var i = info();
-    if (i.controls.length && shown("controls") && due("controls", EVERY.controls))
+    // the pool widget (lane C) reads both: its pump, heater and lights are switches, its water and chlorinator sensors
+    if (i.controls.length && (shown("controls") || shown("pool")) && due("controls", EVERY.controls))
       read("controls", "controls", "", function (r) { LIVE.controls = r.ok ? r.controls || [] : (LIVE.controls || []).map(function (c) { return { entity: c.entity, name: c.name, ok: false }; }); changed("controls", LIVE.controls); });
-    if (i.sensors.length && shown("sensor") && due("sensors", EVERY.sensors))
+    if (i.sensors.length && (shown("sensor") || shown("pool")) && due("sensors", EVERY.sensors))
       read("sensors", "sensors", "", function (r) { if (r.ok) { LIVE.sensors = r.sensors || []; changed("sensors", LIVE.sensors); } else if (!LIVE.sensors) { LIVE.sensors = []; LIVE.down = true; changed("sensors", "down"); } });
     // each sensor a widget shows (data-ha-hist, set by widgets.js): its last 24 hours
     var want = {};
@@ -407,9 +545,13 @@
 
   // ---------------- a TV whose home a computer runs ----------------
   // No launcher there, so the bridge on the home computer talks to Home Assistant for the TV
-  // (bridge/smarthome.py, /api/ha): the same asks, the same allow lists, and the token stays on that
-  // computer (bridge/data/), never in the page. app.js calls useBridge(api) when it runs from a bridge.
+  // (bridge/smarthome.py, /api/ha): the same asks, the same allow lists, and the keys stay on that
+  // computer (bridge/data/), never in the page. The on-TV app's own server answers the same /api/ha.
+  // app.js calls useBridge(api) when it runs from either.
   var BRIDGE = null, BINFO = "{}", BSTATUS = '{"set":false}';
+  // the server says it serves the phone page for the QR code (status.phone): the on-TV app and the
+  // bridge both do; an older bridge does not, and then the TV keeps its typed set up screen
+  var BRIDGE_PHONE = false;
   // a Google TV or Android TV with a computer at home: only the computer's own Hue and AirTouch
   function useDirect(api) {
     if (!window.TVHA || DIRECT || typeof api !== "function") return;
@@ -422,6 +564,9 @@
     }, function () {});
   }
   function useBridge(api) {
+    if (window.CouchMatter) window.CouchMatter.use(api);   // Matter devices through the same server
+    // the home computer learns this TV's room too (it answers Hue, AirTouch and, on a web TV, Home Assistant): a room set before it was there
+    if (typeof api === "function" && !ROOM_API) { ROOM_API = api; if (ROOM_SIG) api("POST", "/api/ha/room", { room: ROOM }, 15000).then(function () {}, function () {}); }
     if (window.TVHA) { useDirect(api); return; }
     if (BRIDGE || typeof api !== "function") return;
     var post = function (path, body, id, cb) {
@@ -433,7 +578,8 @@
       setupStatus: function () { return BSTATUS; },
       setupCheck: function (id, url, token) { post("/api/ha/check", { url: url, token: token }, id, setupReply); },
       setupSave: function (id, picks) { var p = null; try { p = JSON.parse(picks); } catch (e) {} post("/api/ha/save", { picks: p }, id, function (i, r) { bridgeInfo(); setupReply(i, r); }); },
-      setupForget: function (id) { post("/api/ha/forget", {}, id, function (i, r) { bridgeInfo(); setupReply(i, r); }); }
+      setupForget: function (id) { post("/api/ha/forget", {}, id, function (i, r) { bridgeInfo(); setupReply(i, r); }); },
+      phone: function (id) { post("/api/ha/phone", {}, id, setupReply); }
     };
     BRIDGE.api = api;
     bridgeInfo();
@@ -443,6 +589,7 @@
     BRIDGE.api("GET", "/api/ha/info", null, 15000).then(function (r) {
       if (!r || typeof r !== "object") return;
       BINFO = JSON.stringify(r.info || {}); BSTATUS = JSON.stringify(r.status || { set: false });
+      BRIDGE_PHONE = !!(r.status && r.status.phone);
       reload();
     }, function () {});
   }
@@ -450,7 +597,7 @@
   function reload() {
     INFO = null;
     LIVE.controls = LIVE.sensors = LIVE.speakers = LIVE.energy = LIVE.bell = null; LIVE.at = {};
-    changed("info", native() ? native().info() : "");
+    changed("info", (native() ? native().info() : "") + (window.CouchMatter ? window.CouchMatter.signature() : ""));
   }
 
   // ---------------- set up on the TV (Home settings, Smart home) ----------------
@@ -471,13 +618,32 @@
     // checks an address and token; an empty token checks again with the one kept on the TV
     check: function (url, token) { return setupAsk(function (id) { native().setupCheck(id, String(url || ""), String(token || "")); }); },
     save: function (picks) { return setupAsk(function (id) { native().setupSave(id, JSON.stringify(picks || {})); }).then(function (r) { if (r.ok) reload(); return r; }); },
-    forget: function () { return setupAsk(function (id) { native().setupForget(id); }).then(function (r) { reload(); return r; }); }
+    forget: function () { return setupAsk(function (id) { native().setupForget(id); }).then(function (r) { reload(); return r; }); },
+    // the account's own Home Assistant (Phase 2): only on a launcher that knows "from the account" (HaPage.kt). Never replaces a set up made here.
+    canFromAccount: function () { var n = native(); return !!(n && n.setupSaveFromAccount); },
+    saveFromAccount: function (picks) { return setupAsk(function (id) { native().setupSaveFromAccount(id, JSON.stringify(picks || {})); }).then(function (r) { if (r.ok) reload(); return r; }); },
+    forgetFromAccount: function () { return setupAsk(function (id) { native().setupForgetFromAccount(id); }).then(function (r) { reload(); return r; }); },
+    // set up from a phone (HaPhone.kt): the launcher, or the on-TV app's server. A computer's bridge
+    // does not serve the phone page, so there the TV keeps its own screens.
+    canPhone: function () { var n = native(); return !!(n && n.phone) && (n !== BRIDGE || BRIDGE_PHONE); },
+    // { ok, url, seen, set, host, count }: the address for the QR code and what is kept now. Asking
+    // again while the screen is open keeps the same address.
+    phone: function () { return setupAsk(function (id) { native().phone(id); }); }
   };
+  // a phone signed in, saved or disconnected: read what is set up again, and tell the open screen
+  var phoneWatchers = [];
+  function phoneChanged() {
+    if (BRIDGE) bridgeInfo(); else reload();
+    phoneWatchers.forEach(function (f) { try { f(); } catch (e) {} });
+  }
 
   window.smartHome = {
     // Hue or AirTouch was set up on the home computer from this TV: read its list again
     rebridge: function (api) { if (window.TVHA) { DIRECT = null; reload(); useDirect(api); } else bridgeInfo(); },
     useBridge: useBridge, setup: setup, setupReply: setupReply, reload: reload,
+    // the room the account gave this TV (app.js applyAccountRoom), and the rule, for the tests
+    setRoom: setRoom, room: function () { return ROOM; }, roomAllows: roomAllows,
+    phoneChanged: phoneChanged, onPhone: function (f) { if (typeof f === "function" && phoneWatchers.indexOf(f) < 0) phoneWatchers.push(f); },
     enabled: enabled, live: live, still: still, stillOk: stillOk,
     available: available, open: open, close: close, move: move, ok: ok, paint: paint, reply: reply,
     isOpen: function () { return S.open; }, icon: ICONS.home,
@@ -501,6 +667,25 @@
       }
       return Promise.resolve({ ok: false, error: "refused" });
     },
-    scenes: function () { return available() ? info().scenes.map(function (s) { return { entity: s.entity, name: s.name }; }) : []; }
+    scenes: function () { return available() ? info().scenes.map(function (s) { return { entity: s.entity, name: s.name }; }) : []; },
+    // what a widget's own device setting can pick from (app.js, Widgets on this home and the phone):
+    // only what this TV already shows from Home Assistant (Home settings, Smart home), as
+    // [[entity, name], ...] for one Home Assistant domain or a list of them ("climate", ["scene", "script"])
+    devices: function (domain) {
+      if (!native()) return [];
+      var want = Object.prototype.toString.call(domain) === "[object Array]" ? domain : [domain], i = info(), out = [], seen = {};
+      [i.climate, i.controls, i.cameras, i.sensors, i.speakers, i.scenes].forEach(function (l) {
+        (Array.isArray(l) ? l : []).forEach(function (d) {
+          var e = d && typeof d.entity === "string" ? d.entity : "", dom = e.split(".")[0];
+          if (!e || seen[e] || want.indexOf(dom) < 0) return;
+          seen[e] = true;
+          out.push([e, String(d.name || e.split(".").slice(1).join(".").replace(/_/g, " ")).slice(0, 40)]);
+        });
+      });
+      return out;
+    }
   };
+  // the house test, for the tests (tests/test_ws2_smarthome.mjs runs every id in tests/fixtures/opens_house_ids.json)
+  window.smartHome.opensHouse = opensHouse;
+  window.smartHome.nameOpensHouse = namedOpener;
 })();

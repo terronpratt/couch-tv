@@ -81,20 +81,30 @@
     (m.ids || []).forEach(function (id) { byLg[id] = pkg; });
     [m.name].concat(m.names || []).forEach(function (n) { if (n) byName[plain(n)] = pkg; });
   });
-  // LG's own parts (live TV, inputs, settings, the store, Developer Mode) are not shown on the home.
+  // LG's own parts (live TV, inputs, settings, Developer Mode) are not shown on the home,
   var SYSTEM = /^(com\.webos\.|com\.palm\.|com\.lge\.|com\.palmdts\.)/;
+  // except LG's store ("Apps"), which takes the home's App Store tile, the Play Store's place on Android
+  var STORE = { "com.webos.app.discovery": "com.android.vending" };
   var byPkg = {}, shown = [];
   lgApps.forEach(function (a) {
-    if (a.id === SELF) return;
-    var pkg = byLg[a.id] || byName[plain(a.title)];
+    if (a.id === SELF || a.id === "app.couchtv.helper") return;   // lg/helper has no window
+    var pkg = STORE[a.id] || byLg[a.id] || byName[plain(a.title)];
     if (pkg && !byPkg[pkg]) {
       byPkg[pkg] = a;
-      shown.push({ package: pkg, label: MAP[pkg].name || a.title });
+      shown.push({ package: pkg, label: (MAP[pkg] || {}).name || a.title });
     } else if (!pkg && !SYSTEM.test(a.id || "") && !byPkg[a.id]) {
       byPkg[a.id] = a;
       shown.push({ package: a.id, label: a.title });
     }
   });
+  // LG apps and pages the Controls panel opens (app.js lgItems): network settings are Settings on Connection
+  // (LG's Wi-Fi page itself has no address an app can open). AirPlay & HomeKit settings come from LG's AirPlay
+  // service (showAirplayPage, open to any app; seen on an OLED65CX, webOS 5): its own app shows Apple's page
+  // with a one-time code, and opened by itself it is only the black screen a phone casts to. If the service
+  // says no, Home Dashboard, where AirPlay is one press away.
+  var LG_PAGES = { "lg:wifi": { id: "com.palm.app.settings", params: { target: "network" } },
+    "lg:airplay": { luna: "luna://airplay.service/showAirplayPage", fallback: "com.webos.app.homeconnect" },
+    "com.webos.app.homeconnect": { id: "com.webos.app.homeconnect" } };
   send("log", "apps on this TV: " + lgApps.length + ", shown: " + shown.map(function (a) { return a.label; }).join(", "));
 
   function bridgeLaunch(pkg) {
@@ -107,6 +117,23 @@
   }
 
   function launch(pkg) {
+    var page = LG_PAGES[pkg];
+    if (page && page.luna) {
+      luna(page.luna, {}, function (r) {
+        if (r && r.returnValue) { send("log", "opened " + page.luna); return; }
+        send("log", page.luna + ": " + (r ? r.errorText || r.errorCode : "no answer") + ", opening " + page.fallback);
+        launch(page.fallback);
+      });
+      return true;
+    }
+    if (page) {
+      luna("luna://com.webos.applicationManager/launch", page.params ? { id: page.id, params: page.params } : { id: page.id }, function (r) {
+        if (r && r.returnValue) send("log", "opened " + page.id);
+        else { send("log", "open " + page.id + ": " + (r ? r.errorText || r.errorCode : "no answer") + ", asking the bridge"); bridgeLaunch(page.id); }
+      });
+      return true;
+    }
+    if (/^lg:/.test(pkg)) return false;
     var a = byPkg[pkg], m = MAP[pkg];
     var ids = a ? [a.id] : [];
     if (m) (m.ids || []).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
@@ -127,8 +154,28 @@
     var m = MAP[pkg];
     if ((m && m.logo) || LOGOS[pkg]) return "logos/" + pkg + ".png";
     var a = byPkg[pkg];
-    if (a && a.icon) return /^[a-z]+:/.test(a.icon) ? a.icon : "file://" + a.icon;
-    return null;
+    if (!a || !a.icon) return null;
+    // the TV gives most icons on its self-signed port 3001, which this page refuses: the bridge fetches them
+    if (BRIDGE && /^https:/.test(a.icon)) {
+      var q = [];
+      if (TV_ID) q.push("tv=" + TV_ID);
+      if (S.key) q.push("key=" + encodeURIComponent(S.key));
+      return BRIDGE + "/api/webos/icon/" + encodeURIComponent(a.id) + (q.length ? "?" + q.join("&") : "");
+    }
+    return /^[a-z]+:/.test(a.icon) ? a.icon : "file://" + a.icon;
+  }
+
+  // ---------- Wi-Fi, as LG's connection manager reports it ----------
+  // LG lets an app read the network it is on (luna connectionmanager/getStatus), not the networks nearby or
+  // the signal (wifi/findnetworks and wifi/getstatus are denied; seen on an OLED65CX, webOS 5). done gets a
+  // JSON string, or null when the TV does not answer.
+  function wifiStatus(done) {
+    luna("luna://com.webos.service.connectionmanager/getStatus", {}, function (r) {
+      if (!r || !r.returnValue) { done(null); return; }
+      var w = r.wifi || {}, wd = r.wired || {};
+      done(JSON.stringify({ state: w.state || "", ssid: w.displayName || w.ssid || "", internet: w.onInternet === "yes",
+        ip: w.ipAddress || "", channel: Number(w.connectedChannel) || 0, wired: wd.state === "connected", wiredIp: wd.ipAddress || "" }));
+    });
   }
 
   // ---------- Developer Mode: press its own Extend ----------
@@ -158,6 +205,9 @@
     iconUrl: iconUrl,
     bannerUrl: function () { return null; },
     extendDevMode: extendDevMode,
+    lgControls: !!BRIDGE,   // the bridge reads and changes LG's own settings (/api/lg/controls)
+    lgPages: true,          // launch() opens LG's network settings ("lg:wifi") and Home Dashboard
+    wifiStatus: wifiStatus,
     kept: function (k) { try { return localStorage.getItem("tvos." + k); } catch (e) { return null; } },
     keep: function (k, v) { try { localStorage.setItem("tvos." + k, v); } catch (e) {} },
     // the input button goes through the bridge; a web app cannot open LG's input list

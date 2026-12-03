@@ -66,8 +66,9 @@ Many remotes have no Menu key. Where there is one, Menu does the same as holding
 
 ## The gear button
 
-The remote's gear or Settings button opens the gear menu (Home settings or TV settings), the same as
-the gear tile in the dock. Pressed again, or from inside a menu, it goes back to the home.
+The remote's gear or Settings button opens the Controls panel (the sleep timer, Screen off and the
+other controls, then Home settings and TV settings; [TV-HOME.md](TV-HOME.md#home-settings)), the same
+as the gear tile in the dock. Pressed again, or from inside a menu, it goes back to the home.
 
 Most remotes send Android's `SETTINGS` key, and the launcher catches it
 (`MainActivity.dispatchKeyEvent`). Some do not: on an ONVO TV (MediaTek, Google TV, Android 14)

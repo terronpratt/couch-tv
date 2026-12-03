@@ -29,7 +29,13 @@ class App : Application() {
         // TLS 1.3 for wireless debugging on every Android version (the ADB library asks for it).
         runCatching { Security.insertProviderAt(org.conscrypt.Conscrypt.newProvider(), 1) }
         Store.init(this); Adb.init(this); Tv.init(this)
+        // Matter: the resolver with the IPv6 fallback and the Thread route check (before the first Matter call)
+        runCatching { dev.couchtv.ontv.matter.DiscoveryChipResolver.install(this) }.onFailure { Log.w("couchtv", "matter discovery: ${it.message}") }
+        // Matter devices added before: start the controller and their live state (no library load if none)
+        runCatching { dev.couchtv.ontv.matter.Matter.init(this) }.onFailure { Log.w("couchtv", "matter init: ${it.message}") }
         instance = this
+        // after "Make Home open Couch TV" put the watch APK on over this one: switch its watch on and check it (HomeKey)
+        HomeKey.resume(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) { resumed++ }
             override fun onActivityPaused(a: Activity) { resumed-- }
@@ -135,11 +141,8 @@ class BridgeService : Service() {
             .setSmallIcon(R.drawable.icon).setOngoing(true).build()
         // The typed startForeground and FOREGROUND_SERVICE_TYPE_SPECIAL_USE only exist on Android 14.
         // Older TVs (Android 9 to 13) crash on them, so they get the plain call.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(1, n)
-        }
+        note = n
+        foreground()
         val wm = applicationContext.getSystemService(WifiManager::class.java)
         wifiLock = runCatching { wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "couchtv").apply { acquire() } }.getOrNull()
         multicast = runCatching { wm.createMulticastLock("couchtv-mdns").apply { setReferenceCounted(false); acquire() } }.getOrNull()
@@ -177,13 +180,30 @@ class BridgeService : Service() {
 
     private fun startServer() {
         if (server != null) return
+        // smart home set up from a phone (/ha, app.couchtv.ha.HaPhone): the home redraws at once
+        app.couchtv.ha.HaPhone.onChange = { HomeActivity.smartChanged() }
         try {
             server = Server(this, Store.port).also { it.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
             Log.i("couchtv", "server on port ${Store.port}")
         } catch (e: Exception) { Log.e("couchtv", "server failed to start", e) }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { startServer(); return START_STICKY }
+    private var note: Notification? = null
+
+    private fun foreground() {
+        val n = note ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Play: connectedDevice (the phone is the device; src/play/AndroidManifest.xml), else specialUse as before
+            startForeground(1, n, if (Variant.play) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    // Every startForegroundService needs its own startForeground. Two at once (the app opened again by
+    // an update's shell line while Android sends MY_PACKAGE_REPLACED) crashed 0.13.8 on a real TCL
+    // ten seconds later, so each start says it again; it costs nothing when already in front.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { runCatching { foreground() }; startServer(); return START_STICKY }
 
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { FireHome.onScreenOn() }
@@ -220,7 +240,7 @@ object HisenseAllow {
     }
 
     fun start(c: Context) {
-        if (!isHisense) return
+        if (!isHisense || !PlayRules.changesTvRules(BuildConfig.FLAVOR)) return   // Play: not the launch list (PlayRules)
         write(c)
         later.postDelayed({ write(c) }, 60_000)
         later.postDelayed({ rebindWatch(c) }, 10_000)
@@ -240,6 +260,7 @@ object HisenseAllow {
      */
     fun rebindWatch(c: Context) {
         if (WatchService.connected) return
+        if (!PlayRules.mayRebind(BuildConfig.FLAVOR, Variant.agreed())) return
         if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
             val cr = c.contentResolver

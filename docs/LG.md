@@ -237,7 +237,8 @@ ares tools) does anything, and Wake-on-LAN.
 |---|---|
 | couch-tv home as an app, apps in your order, the remote's arrows, OK and Back | Yes (seen on real LGs, see Test status above) |
 | Opens by itself when the TV is switched on | Yes, with the bridge running |
-| LG's own Home button | Still opens LG's menu. Press Back or open couch-tv from the app row. On a rooted LG it can open couch-tv (see "On a rooted LG") |
+| LG's own Home button | Still opens LG's menu, unless you install the opt-in Home button Helper (see "The Home button Helper"), which makes the Magic Remote's Home open couch-tv without root. On a rooted LG it can also open couch-tv (see "On a rooted LG") |
+| LG's store | The App Store tile in More apps opens it |
 | Phone remote: keys, volume, mute, open an app | Yes (the TV asks to accept the remote once) |
 | More than one TV on one phone remote | Yes: one bridge runs Google TVs, Samsungs and LGs together (several entries in `config.json`) |
 | "Put on Bluey" (find and play) | Netflix opens the title, YouTube opens the video. Other apps open on their home page and the reply says to pick the show there. Nothing presses Play for you yet |
@@ -246,7 +247,93 @@ ares tools) does anything, and Wake-on-LAN.
 | Turning the TV on from the phone | From Quick Start+ standby, yes. From fully off, only if the TV allows Wake-on-LAN (see "Turning it on") |
 | What is playing, a progress bar, screenshots, the Claude ask's "look at the screen" | No. LG gives none of these to the network remote |
 | Keep watching | From couch-tv's own history only (what you started through couch-tv) |
-| Picture mode switch, ADB tools, re-disabling the stock home | No (Android only) |
+| Messages over whatever is on | Yes, with the bridge: a message from your AI agent or Home Assistant (`POST /api/say/message`) shows as LG's own small pop-up over Netflix or an HDMI input (see "Pop-ups over other apps") |
+| LG's own controls in the Controls panel: inputs, picture mode, sound mode, sound out, Wi-Fi, AirPlay | Yes, with the bridge (see "LG's own controls in the Controls panel"); Wi-Fi and AirPlay also without it |
+| ADB tools, re-disabling the stock home | No (Android only) |
+
+## Pop-ups over other apps
+
+couch-tv's home can only show things while it is in front. Over Netflix, an HDMI input or LG's own home,
+the bridge uses LG's own pop-up instead (`ssap://system.notifications/createToast`, which the TV allowed
+when it accepted the remote). A message sent to `POST /api/say/message` (your AI agent's
+`show_message`, or Home Assistant, below) shows as `Sender: text` at the edge of the screen for a few
+seconds, without stopping what is playing. While couch-tv is in front the home shows the message itself,
+so there is no pop-up.
+
+- The answer says what happened in `popup`: `sent`, `home` (couch-tv is in front), `off`, `paused` (Do
+  not disturb), `tv_off` (the TV is off, or the bridge has no connection to it right now) or `failed`. A pop-up that does not show
+  never fails the message.
+- **Do not disturb** in the home's Controls panel (the gear tile) holds pop-ups for two hours, or until
+  pressed again (`POST /api/popups`, bridge/API.md).
+- `"popup": false` in the message keeps it on couch-tv's home only. `"popups": false` on the TV in
+  `config.json` turns pop-ups off for that TV.
+- It is plain text, no picture or link. LG decides how long it stays and how much text fits, so
+  `seconds` does not apply to it, and keep it short.
+- The bridge never opens a new connection for a pop-up, so it never makes the TV ask to accept the remote.
+- Seen on a real LG OLED65CX (webOS 5): the pop-up showed over an Apple TV on HDMI 2, with no new
+  question on the TV.
+
+From Home Assistant, a `rest_command` (add `Authorization: Bearer <pairing key>` when the bridge has one):
+
+```yaml
+rest_command:
+  tv_message:
+    url: "http://<bridge address>:5400/api/say/message?tv=<tv id>"
+    method: POST
+    content_type: "application/json"
+    payload: '{"text": "{{ text }}", "from": "Home"}'
+```
+
+Then any automation can call `rest_command.tv_message` with `text: "Washing is done"`.
+
+## LG's own controls in the Controls panel
+
+The **Controls** button at the top right (the sliders, next to the other quick buttons) opens a floating panel
+under it. The gear tile in the dock opens the same panel above the dock. On an LG it has LG's own controls
+next to couch-tv's (sleep timer, screen off, soundscape, Do not disturb, the look):
+
+| Control | What it does |
+|---|---|
+| Input | A list of the TV's inputs in the panel, with the device HDMI-CEC found behind each port ("HDMI 2, Apple TV"). OK switches straight to it |
+| Picture mode | A list of LG's picture modes in the panel. OK changes the mode for couch-tv and the apps. An HDMI input keeps its own mode: sent while the Apple TV was on HDMI 2, it changed nothing there |
+| Sound mode | A list of LG's sound modes (AI Sound Pro, Standard, Cinema, Clear Voice, Sports, Music, Game) |
+| Sound out | TV speakers, optical, HDMI ARC, Bluetooth or wired headphones. The one on now is ticked, and shows under the tile |
+| Wi-Fi | The network the TV is on, under the tile and as a list in the panel: its name, whether the internet works, the TV's address and the band. Its last row, Network settings, opens LG's own Connection settings to change the network |
+| AirPlay | LG's AirPlay & HomeKit settings (on or off, the code an iPhone asks for, HomeKit). The AirPlay itself starts from the iPhone or Mac |
+
+Back from a list returns to the panel's tiles; Back again closes it. The Controls button is on by default on an
+LG; Home settings, Quick buttons, turns it on or off and moves it.
+
+How it is done, because LG documents none of it:
+
+- **Inputs and sound out** go over LG's network remote (`tv/getExternalInputList`, `audio/getSoundOutput`,
+  `audio/changeSoundOutput`), and the sound out is read back.
+- **Picture and sound mode:** LG gives the network remote no way to change them, and on webOS 5 not even to
+  read them. The bridge does it the way the open-source LG libraries do (bscpylgtv, for one): a
+  notification with no words, whose close runs LG's settings call, closed at once. Nothing shows on screen.
+  Since the mode cannot be read, the list ticks the one couch-tv set last ("Last set from couch-tv"), not
+  what the TV is on.
+- **Wi-Fi** is read on the TV itself (`luna://com.webos.service.connectionmanager/getStatus`). LG lets an app
+  read the network it is on, but not the networks nearby or the signal (`wifi/findnetworks` and
+  `wifi/getstatus` are refused), so changing the network is in LG's own settings. Those open on Connection
+  (`com.palm.app.settings`, `{"target": "network"}`): LG's Wi-Fi page has no address of its own, and pressing
+  the remote's keys the rest of the way was tried and landed on the wrong page, because Settings remembers
+  where it was.
+- **AirPlay:** LG's own AirPlay app (`airplay`) has no screens of its own: it shows Apple's page that LG's AirPlay
+  service hands it with a one-time code, so opened by itself it is only the black screen an iPhone casts to.
+  The settings come from asking the service, `luna://airplay.service/showAirplayPage` (open to any app). Where
+  the TV says no, the tile opens Home Dashboard, where AirPlay is one press away.
+- **Screen Share** is not there: on the CX LG's Screen Share app closes as soon as it opens. Phones and
+  laptops can mirror to the TV without it.
+
+Seen on a real LG OLED65CX (webOS 5), each call made from the bridge's computer and watched on the TV:
+- Vivid and Filmmaker Mode, Standard and Cinema sound, TV speakers and optical.
+- Connection settings, and AirPlay & HomeKit settings through `showAirplayPage`.
+- The inputs list, with the Apple TV on HDMI 2, and switching to it from the panel.
+- The Wi-Fi status the TV gives an app (the network's name, the internet, the address, channel 149).
+
+LG's other mode names come from its settings and are not yet tried; a mode a TV does not have changes
+nothing. The bridge's side is `GET` and `POST /api/lg/controls` (bridge/API.md).
 
 ## Before you start
 
@@ -360,7 +447,11 @@ remote (step 6). `--apps tv` uses it.
 
 **Icons for apps with no bundled logo.** Some TVs give icon addresses like
 `https://<tv>:3001/resources/<hash>/Plex_80x80.png`. That is the TV's self-signed secure port, so the
-page cannot load them and the tile shows a letter instead. A workaround that worked on an LG OLED77GX
+page cannot load them and the tile shows a letter instead. With the bridge, the page asks the bridge
+for them instead (`/api/webos/icon/<app id>`): the bridge fetches the address the TV listed for that
+app, only on the TV's own address and under `/resources/`, with certificate checks off. The TV sends
+these icons with no `Content-Type` (an OLED B5 on webOS 11.2), so the bridge goes by the file's first
+bytes. With no bridge, a workaround that worked on an LG OLED77GX
 (ChrisFWCB, #56): from the computer, with certificate checks off, ask the TV for its launch points
 over `listLaunchPoints`, fetch each one's `largeIcon`, and save it as
 `remote/src/app-logos/<package>.png` before running `lg/build.py`. `lg/build.py --apps` now does
@@ -566,6 +657,40 @@ fixed it.
 Netflix titles open with the title in the launch (`contentId`), YouTube videos with the video's
 address (`contentTarget`), as LG's own integrations do. Other apps just open.
 
+## The Home button Helper (opt-in)
+
+`lg/helper/` is a second Developer Mode app, `app.couchtv.helper`, that makes the Magic Remote's
+Home button open couch-tv. It needs no root. The trick comes from
+[Clean Your TV](https://github.com/Razdva122/clean-your-tv-lg-webos) (MIT, `lg/helper/LICENSE.cytv`):
+a small program takes the Magic Remote's input device (`LGE M-RCU - Builtin [0]`) for itself and
+writes every button on to its sibling device, except Home, which opens couch-tv instead. A Developer
+Mode app may do this because the input devices belong to the `compositor` group it runs in.
+
+Tried on one TV so far: an OLED77B5PUA (2025) on webOS 11.2.0, firmware 43.22.72, with the bridge in
+Docker. Clean Your TV reports the same trick on many LGs from webOS 4 to 26.
+
+Build and install it (needs [Zig](https://ziglang.org) 0.14 and LG's ares tools), then set
+`"home_helper": true` on the TV in `config.json` so the bridge starts it each time the TV comes on:
+
+```sh
+ZIG=/path/to/zig lg/helper/build.sh
+ares-install --device lounge build/lg/app.couchtv.helper_0.1.0_arm.ipk
+ares-launch --device lounge app.couchtv.helper     # or switch the TV off and on
+```
+
+- **Press Home three times within 2 seconds** to switch it off: it hands the remote back to webOS and
+  only watches for the next triple Home, which switches it on again. The TV shows which mode it is in.
+- **Hold Back for about a second** to reach LG's home once while it is on.
+- If the program that runs the relay stops, the relay gives the remote back within 2 seconds.
+- The plain IR remote ("LGE RCU") is not watched: its Home still opens LG's home.
+- If the TV's remote devices have other names, or the TV refuses access, the Helper stops before it
+  takes the remote, and Home opens LG's home as before.
+- **The risk:** while it is on, it holds the only remote. A bug can leave the arrows dead; Clean Your
+  TV has one report of that on a 2025 C5 after standby, for 2 to 3 minutes. The ways out are a triple
+  Home, the phone remote (it reaches the TV another way), and unplugging the TV.
+- Its log is `helper.log` in the app's folder on the TV.
+- Undo: `ares-install --device lounge --remove app.couchtv.helper` and take `home_helper` out.
+
 ## Keeping Developer Mode alive
 
 A Developer Mode session runs out (reports differ: about 50 hours in a
@@ -632,6 +757,47 @@ only a Wake-on-LAN packet can reach it, and only if the TV allows it: "Mobile TV
 Wi-Fi" on 2017 and later models, "IP control settings, Wake on LAN" on 2025 models (both under
 the TV's network or general settings). A cable is more reliable than Wi-Fi. If it does not wake,
 the phone says so and you use the TV's remote.
+
+## If LG says no
+
+Three things people hit on an LG, in plain words.
+
+**"Developer Mode won't start" or "it says it is not Android."** An LG is not Android. The Android
+steps you may have seen for couch-tv (Settings, About, press Build seven times, USB debugging,
+Wireless debugging) are for Google TV and Android TV, and an LG has none of them. On an LG,
+Developer Mode is **an app from LG**: open the LG Content Store (or Apps), search for **Developer
+Mode**, install it, open it and sign in with a free LG developer account made on
+[LG's developer site](https://webostv.developer.lge.com/). Then switch **Dev Mode Status** on (the
+TV restarts) and, for the install, **Key Server** on. Step 1 above has the details.
+
+**The TV refuses the `.ipk`.** An LG only takes couch-tv through Developer Mode, from a computer on
+the same network. Check these, in this order:
+
+1. **Opening the file on the TV does nothing.** An `.ipk` copied to a USB stick, or opened in the
+   TV's browser, is always refused: LG installs apps only from its store or through Developer Mode.
+   Install it from the computer (step 4, `ares-install`, or webOS Dev Manager).
+2. **Developer Mode is off or ran out.** Open the Developer Mode app on the TV. Dev Mode Status must
+   be on and the time left must be more than zero. If it ran out, switch it on again (the TV
+   restarts), then install again.
+3. **Key Server is off, or the passphrase is old.** Switch Key Server on in the Developer Mode app,
+   then run step 2 again with the passphrase it shows now. The passphrase changes when Developer
+   Mode is switched on again.
+4. **The TV has a new address.** If the router gave the TV a new address, `ares-install` talks to
+   nobody. Run step 2 again with the address in the Developer Mode app, and give the TV a fixed
+   address in the router.
+5. **An AI helper got it wrong.** If an AI agent set it up, ask it to run
+   `ares-install --device <name> <file>.ipk` and read you the whole error, and to follow this page
+   (docs/LG.md) rather than the Android steps. Still refused: open an issue on GitHub with the TV
+   model, the webOS version (Settings, General, About this TV) and that error.
+
+**Opening couch-tv when the TV switches on.** webOS has no setting that lets a Developer Mode app
+start itself when the TV comes on, and its Home button always opens LG's own menu. So what opens
+couch-tv at power on is the **bridge on a computer at home that stays on**: it sees the TV come on and
+opens couch-tv within a few seconds (see "How the hook works"). The same computer presses Developer
+Mode's Extend once a day, so couch-tv stays installed. With no computer, couch-tv still works as an
+app: open it from the app row, or pin it to a number key with Quick Access (see "Limits to know").
+If you want everything with no computer, a Google TV box (such as the Google TV Streamer) plugged
+into the LG runs the full couch-tv home.
 
 ## Limits to know
 

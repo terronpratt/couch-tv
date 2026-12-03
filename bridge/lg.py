@@ -28,6 +28,12 @@ out. So once a day while the TV is on, the bridge presses Developer Mode's Exten
 network remote (untested). It does that as the TV comes on, just before couch-tv opens, or, on a
 TV left on all day, while couch-tv or live TV is in front, and puts back what was on screen.
 
+Pop-ups: a message for the TV (/api/say/message) shows as LG's own small pop-up over whatever is on
+when couch-tv is not in front (popup below; "popups": false on the TV turns it off).
+
+LG's own controls (the home's Controls panel, /api/lg/controls): the inputs, the sound output, and the picture
+and sound modes (see the section of that name below).
+
 What it cannot do (docs/LG.md): screenshots, reading what is playing, ADB tools.
 """
 import asyncio
@@ -38,6 +44,7 @@ import re
 import shutil
 import socket
 import time
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -52,6 +59,7 @@ from tv import TVUnavailable
 COUCH_APP = "app.couchtv.home"
 HOME_PACKAGE = "app.couchtv.launcher"
 DEVMODE_APP = "com.palmdts.devmode"
+HELPER_APP = "app.couchtv.helper"   # lg/helper: makes the Magic Remote's Home open couch-tv
 FG_SUB = "fg-sub"   # the id of the subscription to the app in front
 # How often the Developer Mode countdown is read from LG (it needs the TV on).
 LEFT_EVERY_HOURS = 6
@@ -75,6 +83,15 @@ NOTHING = re.compile(r"^$|^com\.webos\.app\.(home|homeconnect|launcher|livetv|hd
 HDMI_PORT = re.compile(r"^com\.webos\.app\.hdmi(\d+)$")
 INPUT_SCREEN = "com.webos.app.inputcommon"
 WAKE_AGAIN_SECS = 30   # wake_on_input: at most one wake per port in this time
+
+# LG's own controls (the home's Controls panel). The values are LG's own setting names, the same on every
+# webOS TV that has the mode; the home shows them in words. Seen working on a real OLED65CX (webOS 5):
+# vivid and filmMaker, standard and movie, tv_speaker and external_optical. The rest are LG's names for
+# the other modes and outputs, not yet tried on a real TV: a mode a TV does not have changes nothing.
+PICTURE_MODES = ("vivid", "normal", "eco", "cinema", "sports", "game", "filmMaker", "expert1", "expert2")
+SOUND_MODES = ("aiSoundPlus", "standard", "movie", "news", "sports", "music", "game")
+SOUND_OUTPUTS = ("tv_speaker", "external_optical", "external_arc", "bt_soundbar", "headphone")
+SETTINGS_SET = "luna://com.webos.settingsservice/setSystemSettings"
 
 
 def _wake_map(raw):
@@ -176,8 +193,15 @@ class LGTV:
         self.leave_inputs = cfg.get("leave_inputs", False) is True
         # true: an app closing to LG's home reopens couch-tv. Home pressed from couch-tv is left alone.
         self.back_to_couch = cfg.get("back_to_couch", False) is True
+        # true: start the Home button Helper (lg/helper, app.couchtv.helper) each time the TV comes on
+        self.home_helper = cfg.get("home_helper", False) is True
         # true (with back_to_couch): an app closing straight to an HDMI input reopens couch-tv too
         self.back_to_couch_inputs = cfg.get("back_to_couch_inputs", False) is True
+        # false: no LG pop-ups over other apps (messages from /api/say/message stay on couch-tv's home)
+        self.popups = cfg.get("popups", True) is not False
+        self.popups_paused_until = 0.0   # Do Not Disturb (the home's Controls panel): no pop-ups until then
+        # the last picture and sound mode couch-tv set (LG gives no way to read them on webOS 5)
+        self.picture_mode_set = self.sound_mode_set = None
         # {"2": "<tv id>"}: HDMI 2 opened from couch-tv, LG's home or LG's input screen wakes that device
         # on this bridge (an Apple TV), for a TV with SIMPLINK's Auto Power Sync off
         self.wake_on_input = _wake_map(cfg.get("wake_on_input"))
@@ -215,6 +239,7 @@ class LGTV:
         self._left_app = (None, 0.0)   # (LG id, when) the last app that went to an empty screen
         self.ids = {}               # LG id -> android-style package, for what is installed
         self.launch_points = []     # every app the TV lists: {"id", "title", "icon"}
+        self._icons = {}            # app id -> (bytes, content type), from icon()
         self._ids_checked = 0.0
         self._vol = {}
         self._listeners = set()
@@ -594,6 +619,34 @@ class LGTV:
         await self.refresh_installed()
         return self.launch_points
 
+    async def icon(self, lid):
+        """An app's icon (bytes, content type), kept in memory. The TV serves them on its self-signed
+        port 3001, which the couch-tv page refuses, so the bridge fetches them with the check off."""
+        if lid in self._icons:
+            return self._icons[lid]
+        await self.refresh_installed()
+        url = next((p["icon"] for p in self.launch_points if p["id"] == lid), None) or ""
+        u = urlsplit(url)
+        # Only an icon file on this TV's own address: never a fetch to anywhere else.
+        if u.scheme != "https" or u.hostname != self.ip \
+                or not u.path.startswith("/resources/") or ".." in u.path:
+            raise messages.with_key(ValueError(f"the TV lists no icon for {lid}"), "err_lg_no_icon", id=lid)
+        s = await self._http()
+        async with s.get(url, ssl=False, allow_redirects=False) as r:
+            data = b""
+            if r.status == 200:
+                async for chunk in r.content.iter_chunked(65536):
+                    data += chunk
+                    if len(data) > 1_000_000:
+                        data = b""   # too big to be an app icon
+                        break
+        # The TV sends no Content-Type (an OLED B5, webOS 11.2), so the bytes decide.
+        kind = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg" if data.startswith(b"\xff\xd8") else None
+        if not kind:
+            raise messages.with_key(ValueError(f"the TV has no icon for {lid} ({r.status})"), "err_lg_no_icon", id=lid)
+        self._icons[lid] = (data, kind)
+        return self._icons[lid]
+
     # ---------- the watcher and the hook ----------
     async def start(self):
         self._tasks = [asyncio.create_task(self._watch())]
@@ -761,6 +814,13 @@ class LGTV:
         # Only the watcher calls this, once per switch-on (a Samsung also has its art channel, so it
         # skips a second call within 15 s; an LG switched off and on quickly should still get it).
         self._hook_at = time.monotonic()
+        if self.home_helper:
+            # A copy already running keeps its lock and the new one exits, so this is safe to repeat.
+            try:
+                await self._launch(HELPER_APP, quiet=False)
+                self._note("TV came on, started the Home button Helper")
+            except Exception as e:
+                self._note(f"TV came on, could not start the Home button Helper: {e}")
         if time.monotonic() < self.home_on_wake_until:
             # switched on from the phone: the home, even if a command (a Home press, an app opened
             # just before it went off) still holds the quiet time
@@ -957,9 +1017,9 @@ class LGTV:
     # (devmode_* in tv-home/web/i18n.js and remote/src/i18n.js). The English text below is also sent,
     # for a TV home or phone that is older than these keys.
     DEVMODE_WARNINGS = {
-        "devmode_gone": "couch-tv is no longer installed on the TV. Developer Mode probably ran out. "
-                        "Switch Developer Mode on again and ask Claude to reinstall couch-tv.",
-        "devmode_runs_out": "Developer Mode runs out in {days} days, and then LG removes couch-tv. "
+        "devmode_gone": "Couch TV is no longer installed on the TV. Developer Mode probably ran out. "
+                        "Switch Developer Mode on again, then ask whoever set up Couch TV to put it back.",
+        "devmode_runs_out": "Developer Mode runs out in {days} days, and then LG removes Couch TV. "
                             "Turn the TV on for a minute so it can be renewed, or press Extend in the "
                             "Developer Mode app on the TV.",
         "devmode_not_renewed_left": "Developer Mode has not been renewed for {days} days ({left} days left). "
@@ -1126,6 +1186,137 @@ class LGTV:
     async def set_mute(self, on):
         await self._request("audio/setMute", {"mute": bool(on)})
         await self._read_volume()
+
+    # ---------- pop-ups over whatever is on (LG's own toast) ----------
+    def couch_in_front(self):
+        """True when couch-tv is the app on screen, False when another app, an input or LG's home is,
+        None when the bridge does not know (no remote connection, or no answer yet)."""
+        if not self.connected or self.visible is None:
+            return None
+        return self.visible == self.app_id
+
+    MAX_PAUSE_MINUTES = 600
+
+    def popups_paused(self):
+        """Do Not Disturb: True while pop-ups are held (it always runs out by itself)."""
+        if self.popups_paused_until and time.time() >= self.popups_paused_until:
+            self.popups_paused_until = 0.0
+        return self.popups_paused_until > 0
+
+    def pause_popups(self, minutes):
+        """Hold pop-ups for `minutes` (0 lets them through again, at most MAX_PAUSE_MINUTES). Kept in memory
+        only: a bridge restart lets them through again, as running out does. Returns when it ends (epoch
+        seconds), 0 for not paused."""
+        minutes = max(0.0, min(float(self.MAX_PAUSE_MINUTES), float(minutes)))
+        self.popups_paused_until = time.time() + minutes * 60 if minutes > 0 else 0.0
+        return self.popups_paused_until
+
+    async def popup(self, text, even_over_home=False):
+        """LG's own small pop-up at the edge of the screen, over Netflix, an HDMI input or anything else
+        (ssap://system.notifications/createToast, allowed by WRITE_NOTIFICATION_TOAST at pairing).
+
+        It only uses the remote connection the watcher already keeps: it never opens one, never makes the
+        TV ask to accept the remote, and gives up after a few seconds, so a message never waits on it.
+        Plain text only (no icon, no link). Returns what happened, for the caller to report:
+          "sent"      the TV took it
+          "home"      couch-tv is in front, and the home shows the message itself (even_over_home sends it anyway)
+          "off"       "popups": false on this TV in config.json
+          "paused"    Do Not Disturb is on (pause_popups), until it runs out or is switched off
+          "tv_off"    the TV is off, or the bridge has no remote connection to it right now
+          "failed"    the TV said no or did not answer
+        """
+        if not self.popups:
+            return "off"
+        if self.popups_paused():
+            return "paused"
+        if not self.registered or self.is_on is not True:
+            return "tv_off"
+        if not even_over_home and self.couch_in_front() is True:
+            return "home"
+        text = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not text:
+            return "failed"
+        try:
+            await self._request("system.notifications/createToast", {"message": text}, timeout=4)
+        except (LGError, TVUnavailable, asyncio.TimeoutError, aiohttp.ClientError, OSError) as e:
+            self.log.info("pop-up not shown (%s)", type(e).__name__)
+            return "failed"
+        return "sent"
+
+    # ---------- LG's own controls (the home's Controls panel) ----------
+    # LG lets the network remote read the inputs and the sound output and switch the sound output, but
+    # gives it no way to read the picture or sound mode on webOS 5 (settings/getSystemSettings answers
+    # 500 for them) and no way to change them. They are changed the way LG's own remote apps do it: a
+    # notification with no words whose close runs LG's settings call (ssap createAlert, allowed by
+    # WRITE_NOTIFICATION_ALERT at pairing), closed straight away. Nothing shows on a CX. Since the mode
+    # cannot be read back, the bridge only remembers the last one it set (kept in memory).
+    async def _luna(self, uri, params):
+        payload = {"message": " ", "buttons": [{"label": "", "onClick": uri, "params": params}],
+                   "onclose": {"uri": uri, "params": params}, "onfail": {"uri": uri, "params": params}}
+        r = await self._request("system.notifications/createAlert", payload, timeout=6)
+        alert = r.get("alertId")
+        if not alert:
+            why = "no alert id"
+            raise LGError(f"the TV gave {why}", key="err_lg_error", vars={"error": why})
+        await self._request("system.notifications/closeAlert", {"alertId": alert}, timeout=6)
+
+    def _controls_ready(self):
+        self.require()
+        if not self.registered or self.is_on is False:
+            raise TVUnavailable("the TV is off", key="err_lg_tv_off")
+
+    async def set_picture_mode(self, mode):
+        """LG's picture mode for what is on screen now (LG keeps one per input, and per SDR and HDR)."""
+        if mode not in PICTURE_MODES:
+            raise messages.with_key(ValueError(f"unknown picture mode: {mode}"), "err_lg_bad_value", value=mode)
+        self._controls_ready()
+        await self._luna(SETTINGS_SET, {"category": "picture", "settings": {"pictureMode": mode}})
+        self.picture_mode_set = mode
+        return mode
+
+    async def set_sound_mode(self, mode):
+        if mode not in SOUND_MODES:
+            raise messages.with_key(ValueError(f"unknown sound mode: {mode}"), "err_lg_bad_value", value=mode)
+        self._controls_ready()
+        await self._luna(SETTINGS_SET, {"category": "sound", "settings": {"soundMode": mode}})
+        self.sound_mode_set = mode
+        return mode
+
+    async def sound_output(self):
+        """Where the sound goes now (LG's name, "tv_speaker"), None when the TV does not answer."""
+        try:
+            return (await self._request("audio/getSoundOutput", timeout=4)).get("soundOutput") or None
+        except (LGError, TVUnavailable):
+            return None
+
+    async def set_sound_output(self, output):
+        if output not in SOUND_OUTPUTS:
+            raise messages.with_key(ValueError(f"unknown sound output: {output}"), "err_lg_bad_value", value=output)
+        self._controls_ready()
+        await self._request("audio/changeSoundOutput", {"output": output}, timeout=6)
+        return await self.sound_output()
+
+    async def inputs(self):
+        """The TV's inputs with LG's names for them, the LG app that shows each one, and the device HDMI-CEC
+        found behind it: [{"id": "HDMI_2", "label": "HDMI 2", "port": 2, "connected": true,
+        "app_id": "com.webos.app.hdmi2", "devices": ["Apple TV"]}].
+        HDMI ports always, other inputs (AV, component) only while something is plugged in."""
+        try:
+            p = await self._request("tv/getExternalInputList", timeout=6)
+        except (LGError, TVUnavailable):
+            return []
+        out = []
+        for d in p.get("devices") or []:
+            iid = d.get("id")
+            if not isinstance(iid, str) or not iid:
+                continue
+            connected = bool(d.get("connected"))
+            if not iid.upper().startswith("HDMI") and not connected:
+                continue
+            devices = [str(x.get("osdName")) for x in d.get("subList") or [] if isinstance(x, dict) and x.get("osdName")]
+            out.append({"id": iid, "label": d.get("label") or iid, "port": d.get("port"),
+                        "connected": connected, "app_id": d.get("appId"), "devices": devices})
+        return out
 
     async def _launch(self, lg_id, content_id=None, params=None, quiet=True):
         """Open an app. quiet: the hook then leaves the TV alone for 20 seconds (a command from

@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import logging
 import mimetypes
 import os
@@ -21,12 +22,13 @@ from collections.abc import MutableMapping
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from aiohttp import web
+from aiohttp import ClientError, web
 
 import apps
 import config
 import agenda
 import custom_cards
+import trending
 import finder
 import history_import
 import kids
@@ -50,9 +52,16 @@ import spotify_now
 import webdata
 import plex
 import smarthome
+import haphone
 import bookings
 import direct
+import rooms
+import matter
+import airplay
+import pool
 import say
+import phonepage
+import appicons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -60,6 +69,7 @@ REMOTE_DIR = os.path.join(ROOT, "remote", "dist")
 LAUNCHER_DIR = os.path.join(ROOT, "tv-home", "web")
 TITAN_DIR = os.path.join(ROOT, "titan")   # the start page a Titan OS app opens (docs/PHILIPS-TITAN.md), and a TiVo OS tile
 SHIM_PATH = os.path.join(HERE, "web", "shim.js")
+PHONE_PAGE_DIR = os.path.join(ROOT, "on-tv", "web")   # the phone's Home settings page (setup.html, shim.js)
 PORT = int(os.environ.get("PORT") or config.BRIDGE["port"])
 HOME_TZ = ZoneInfo(config.TIMEZONE)   # the home's time zone (weather.timezone in config.json)
 
@@ -103,6 +113,10 @@ def make_tv(cfg):
 
 
 TVS = {c["id"]: make_tv(c) for c in TV_CONFIG["tvs"]}
+# Start from the installed list last read, so a bridge restarted while a TV is off does not offer
+# the whole catalogue as maybe-installed; it is read again (and saved) once the TV answers.
+for _id, _t in TVS.items():
+    _t.state["installed"]["packages"] = store.installed_packages(_id)
 DEFAULT_TV = TV_CONFIG["default"]
 _current = contextvars.ContextVar("tv", default=DEFAULT_TV)
 
@@ -170,16 +184,23 @@ def now_iso():
     return datetime.now(HOME_TZ).isoformat(timespec="seconds")
 
 
+def settings_stamp():
+    """Home settings' "updated": to the millisecond, so a phone change in the same second as the TV's
+    last copy still counts as newer (the seen merge, h_settings_set)."""
+    return datetime.now(HOME_TZ).isoformat(timespec="milliseconds")
+
+
 def cur_who():
     """Who is on the couch at the TV this request or loop is for (each TV keeps its own)."""
     return store.current_who(_current.get())
 
 
 class ApiError(Exception):
-    def __init__(self, status, message, key=None, vars=None):
+    def __init__(self, status, message, key=None, vars=None, retry_after=None):
         super().__init__(message)
         self.status, self.message = status, message
         self.key, self.vars = key, vars
+        self.retry_after = retry_after   # seconds, for a 429: the Retry-After header and retry_after field
 
 
 def ok(**fields):
@@ -306,6 +327,8 @@ def extract_auth_key(request):
     q_key = (request.query.get("key") or request.query.get("token") or "").strip()
     if q_key:
         return q_key
+    # (no cookie: the phone's Home settings page fetches its photos with the header, so the key is never in
+    # a cookie, which every other web service on this computer would be sent too)
     return None
 
 
@@ -331,6 +354,104 @@ _failed_attempts = {}
 RATE_LIMIT_MAX = 5
 RATE_LIMIT_WINDOW = 60.0
 RATE_LIMIT_ADDRESSES = 1000   # memory bound: at most this many addresses are remembered
+
+
+# The Apple TV's six digit codes (21 Nov 2026), the same rules as the on-TV app's Auth.kt and the phone
+# page (phonepage.py, PhoneAuth.kt): at /api/appletv/claim, while a code is live, one address may make 5
+# different wrong tries in 10 minutes, then it waits (429, Wait N min) and nobody else does; the same wrong
+# code again from that address is not a new try. 15 wrong tries in 10 minutes across every address (so 3
+# addresses or more) lock the claim for everyone for 10 minutes. An IPv6 caller counts by its /64. Only
+# while a code is live, so nobody can keep it locked when no Apple TV is pairing. The pairing key
+# (/api/pair) and the VIDAA and Panasonic claim codes are long, so they keep only the per address limit
+# above: a lock there would let one caller shut the owner out. The clock is monotonic, so a clock change
+# can't open it.
+PAIR_LOCK_MAX = 15            # across every address
+PAIR_ADDRESS_MAX = 5          # different wrong codes from one address in the window
+PAIR_LOCK_WINDOW = 600.0
+PAIR_LOCK_SECS = 600.0
+PAIR_LOCK_ADDRESSES = 1000    # memory bound (as RATE_LIMIT_ADDRESSES): the oldest address goes first
+
+
+class _PairLock:
+    def __init__(self, most):
+        self.most, self.tries, self.until = most, [], 0.0
+
+    def left(self, now):
+        left = self.until - now
+        return int(-(-left // 1)) if left > 0 else 0
+
+    def wrong(self, now):
+        cutoff = now - PAIR_LOCK_WINDOW
+        while self.tries and self.tries[0] <= cutoff:
+            self.tries.pop(0)
+        self.tries.append(now)
+        if len(self.tries) >= self.most:
+            self.until, self.tries = now + PAIR_LOCK_SECS, []
+            return True
+        return False
+
+
+_pair_all = _PairLock(PAIR_LOCK_MAX)
+_pair_by_address = {}     # address key -> [(time, guess)] in the window, oldest address first
+
+
+def pair_address_key(ip):
+    """What a caller's wrong tries count under: its IPv4 address, or the /64 of an IPv6 one."""
+    s = (ip or "").strip()
+    try:
+        a = ipaddress.ip_address(s.split("%")[0])
+    except ValueError:
+        return s
+    if a.version == 6 and a.ipv4_mapped:
+        return str(a.ipv4_mapped)
+    if a.version == 6:
+        return str(ipaddress.ip_network(f"{a}/64", strict=False))
+    return str(a)
+
+
+def _address_tries(k, now):
+    return [t for t in _pair_by_address.get(k, []) if now - t[0] < PAIR_LOCK_WINDOW]
+
+
+def pair_locked_for(now=None, ip=None):
+    """Seconds pairing stays locked for this caller (0: open): its own wait or the lock for everyone. With no
+    address (ip None: the computer itself, or a caller that passes none) only the lock for everyone applies."""
+    now = time.monotonic() if now is None else now
+    mine = _address_tries(pair_address_key(ip), now) if ip is not None else []
+    wait = 0
+    if len(mine) >= PAIR_ADDRESS_MAX:
+        wait = max(1, int(-(-(mine[0][0] + PAIR_LOCK_WINDOW - now) // 1)))
+    return max(_pair_all.left(now), wait)
+
+
+def pair_wrong(now=None, ip=None, guess=None):
+    """Counts one wrong pairing try from this caller (the same wrong guess again from it is not counted);
+    True when it has just locked pairing for everyone."""
+    now = time.monotonic() if now is None else now
+    if ip is None:   # no address: counts only toward the lock for everyone, never a shared "" address
+        return _pair_all.wrong(now)
+    k = pair_address_key(ip)
+    mine = _address_tries(k, now)
+    if guess is not None and any(g == guess for _, g in mine):
+        return False
+    _pair_by_address.pop(k, None)
+    _pair_by_address[k] = mine + [(now, guess if guess is not None else object())]   # newest last
+    while len(_pair_by_address) > PAIR_LOCK_ADDRESSES:
+        _pair_by_address.pop(next(iter(_pair_by_address)))
+    return _pair_all.wrong(now)
+
+
+def pair_lock_reset():
+    _pair_all.tries, _pair_all.until = [], 0.0
+    _pair_by_address.clear()
+
+
+def check_pair_lock(ip=None):
+    left = pair_locked_for(ip=ip)
+    if left > 0:
+        mins = max(1, -(-left // 60))
+        raise ApiError(429, f"Too many wrong codes. Wait {mins} min, then try again.",
+                       key="err_pairing_locked", vars={"minutes": mins}, retry_after=left)
 
 
 def client_ip(request):
@@ -409,7 +530,10 @@ def record_action(request, tool, args, success):
 # The Spotify login (bridge/spotify_now.py) is opened in a browser on the bridge computer, and Spotify's
 # redirect back can't carry the pairing key: it is guarded by _loopback_only and a one-time state instead.
 OPEN_PATHS = {"/api/health", "/api/pair", "/api/vidaa/claim", "/api/appletv/claim",
-              "/api/spotify/login", "/api/spotify/callback"}
+              "/api/spotify/login", "/api/spotify/callback", "/api/pair/start"}
+# POSTs whose body is not JSON: a photo from the phone's Home settings page (the picture itself, read as a
+# stream after the key is checked) and "Show a code on the TV" (no body at all)
+RAW_POSTS = {"/api/photos", "/api/pair/start"}
 
 
 @web.middleware
@@ -432,7 +556,7 @@ async def middleware(request, handler):
     else:
         try:
             # 3. Refuse POST without application/json (couch-tv#73)
-            if request.method == "POST" and request.content_type != "application/json":
+            if request.method == "POST" and request.content_type != "application/json" and request.path not in RAW_POSTS:
                 raise ApiError(415, "Content-Type must be application/json", key="err_content_type_json")
 
             # 4. Check pairing key authentication & rate limiting for protected API endpoints (couch-tv#73)
@@ -456,7 +580,7 @@ async def middleware(request, handler):
                     raise ApiError(401, "pairing key required", key="err_pairing_key_required")
 
             tv_id = request.query.get("tv")
-            if not tv_id and request.method == "POST" and request.body_exists:
+            if not tv_id and request.method == "POST" and request.body_exists and request.path not in RAW_POSTS:
                 try:
                     data = await request.json()  # aiohttp keeps the body, handlers read it again
                     tv_id = data.get("tv") if isinstance(data, dict) else None
@@ -473,7 +597,10 @@ async def middleware(request, handler):
             _current.set(tv_id)
             resp = await handler(request)
         except ApiError as e:
-            resp = web.json_response({"ok": False, "error": e.message, **messages.err_fields(e)}, status=e.status)
+            extra = {"retry_after": e.retry_after} if e.retry_after else {}
+            resp = web.json_response({"ok": False, "error": e.message, **messages.err_fields(e), **extra}, status=e.status)
+            if e.retry_after:
+                resp.headers["Retry-After"] = str(e.retry_after)
         except TVUnavailable as e:
             resp = web.json_response({"ok": False, "error": str(e), **messages.err_fields(e)}, status=503)
         except ValueError as e:
@@ -500,6 +627,9 @@ async def _refresh_installed():
     except Exception:
         pk = None
     if pk:
+        pk = set(pk)
+        if pk != installed["packages"]:
+            store.save_installed(_current.get(), pk)
         installed["packages"], installed["checked"] = pk, time.time()
 
 
@@ -605,6 +735,15 @@ def now_payload():
 
 
 # ---------- handlers ----------
+def serves_phone_page(app):
+    """Whether this computer serves the phone's Home settings page (/setup): the phone remote shows
+    Home settings on this phone, and Widgets on this TV, only then."""
+    try:
+        return any((r.resource.get_info().get("path") == "/setup") for r in app.router.routes() if r.resource is not None)
+    except Exception:
+        return False
+
+
 async def h_health(request):
     authed = is_authed(request)
     return ok(
@@ -613,11 +752,14 @@ async def h_health(request):
         version="1",
         auth="ok" if authed else "required",
         paired=authed,
+        phone_page=serves_phone_page(request.app),
     )
 
 
 async def h_pair(request):
     b = await body(request)
+    if "pin" in b and "key" not in b:
+        return await pair_with_code(request, b.get("pin"))
     given = str(b.get("key") or "").strip()
     if not config.PAIRING_KEY:
         return ok(paired=True, note="no pairing key required",
@@ -789,7 +931,9 @@ async def h_launch(request):
     record_action(request, "launch", {"app": target}, bool(got))
     if not got:
         await installed_packages(max_age=0)
-        if installed["packages"] is not None and pkg_of(app) not in installed["packages"]:
+        # Only a list read just now counts: one saved before a restart may predate an install.
+        fresh = time.time() - installed["checked"] < 60
+        if fresh and installed["packages"] is not None and pkg_of(app) not in installed["packages"]:
             raise ApiError(
                 404,
                 f"{app['name']} is not installed on the TV",
@@ -923,11 +1067,54 @@ def resume_link(app_id, link, title):
     return link
 
 
+LINK_LOST = "Couch TV lost its link to this TV. On the TV, switch Network debugging off and on in Developer options."
+
+
+def _adb_lost():
+    """The TV's adb is known to be down right now (tv.py adb_known_down; never a network probe)."""
+    return bool(getattr(tv, "adb_known_down", False))
+
+
+def _link_lost():
+    return ApiError(503, LINK_LOST, key="err_tv_link_lost")
+
+
+def _retry_adb_soon():
+    """One background adb reconnect, never waited on (tv.py retry_adb_soon)."""
+    retry = getattr(tv, "retry_adb_soon", None)
+    if retry:
+        try:
+            retry()
+        except Exception as e:
+            log.info("adb reconnect not started: %s %s", type(e).__name__, e)
+
+
+async def _open_link_by_remote(link):
+    """adb is down: hand the show's link to the TV over the remote protocol (port 6466), which
+    answers at once. A TV that is off or out of reach says so (TVUnavailable, err_tv_not_connected,
+    unchanged); any other failure of that link is err_tv_link_lost."""
+    try:
+        await tv.open_link(intent_to_link(str(link).replace("'", "")))
+    except TVUnavailable:
+        raise
+    except Exception as e:
+        log.warning("remote protocol could not open the link either: %s %s", type(e).__name__, e)
+        raise _link_lost()
+
+
 async def play(title, season=None, episode=None, service=None, who=None, resume=False, exact=False,
                same=None):
     """`exact`: only a result with this title will do (finder.same_title, or `same` when given); the
-    search's best guess for a name it does not know is a 404 instead of another show."""
-    await installed_packages()
+    search's best guess for a name it does not know is a 404 instead of another show.
+
+    When the TV's adb is known to be down (adb_lost), nothing waits on adb: the show's link goes over
+    the remote protocol at once, without checking that it plays, or err_tv_link_lost comes back
+    (err_tv_not_connected when the TV is off or out of reach). One adb reconnect starts in the
+    background, so the next play uses adb again once the link is back."""
+    adb_lost = _adb_lost()
+    if adb_lost:
+        _retry_adb_soon()   # so the next play uses adb again once the link is back
+    await installed_packages(wait=not adb_lost)
     best, _ = await finder.find(title)
     if not best or (exact and not (same or finder.same_title)(best["title"], title)):
         raise ApiError(404, f"could not find {title}", key="err_title_not_found", vars={"title": title})
@@ -952,6 +1139,9 @@ async def play(title, season=None, episode=None, service=None, who=None, resume=
             if not app:
                 raise ApiError(400, f"unknown service: {service}", key="err_unknown_service", vars={"service": service})
             # Not listed by JustWatch on that service: open it and search.
+            if adb_lost:
+                tv.require()   # a TV that is off or out of reach says so, not "lost its link"
+                raise _link_lost()
             method, note = await search_in_app(app, best["title"], best)
             note_key, note_vars = _search_note_fields(method, app, best["title"])
             return finish_play(best, app, method, note, season, episode, who, ep_info,
@@ -990,6 +1180,16 @@ async def play(title, season=None, episode=None, service=None, who=None, resume=
         note_key, note_vars = "note_opened_show_season_picked", {"season": season}
     elif resume and best["type"] == "tv":
         link = resume_link(app["id"], link, best["title"])
+
+    if adb_lost:
+        if not (app["deeplink"] == "jw" and link and tv.can_deeplink(app)):
+            tv.require()   # a TV that is off or out of reach says so, not "lost its link"
+            raise _link_lost()
+        await _open_link_by_remote(link)
+        log.info("play %s in %s: opened over the remote protocol (adb is down), not checked", best["title"], app["name"])
+        return finish_play(best, app, "deeplink", f"Opened the {best['title']} page in {app['name']}.",
+                           season, episode, who, note_key="note_opened_title_page",
+                           note_vars={"title": best["title"], "app": app["name"]})
 
     method, started = None, None
     pkg = pkg_of(app)
@@ -1043,6 +1243,15 @@ async def play(title, season=None, episode=None, service=None, who=None, resume=
     return result
 
 
+async def h_tizen_icon(request):
+    """A Samsung app's icon, looked up by its name (bridge/appicons.py): the TV hands couch-tv no
+    other app's icon."""
+    data = await appicons.icon(request.query.get("name"))
+    if not data:
+        raise ApiError(404, "no icon for that app", key="err_not_found")
+    return web.Response(body=data, content_type="image/png", headers={"Cache-Control": "max-age=604800"})
+
+
 async def h_tizen_next(request):
     """The couch-tv app on a Samsung TV asks here (long poll) for jobs only it can do."""
     if tv.kind != "samsung":
@@ -1055,6 +1264,18 @@ async def h_webos_apps(request):
     if tv.kind != "lg":
         raise ApiError(400, "only for LG TVs", key="err_only_lg")
     return ok(apps=await tv.apps_on_tv())
+
+
+async def h_webos_icon(request):
+    """An LG app's icon: the TV serves it only on its self-signed port, which the couch-tv page refuses."""
+    if tv.kind != "lg":
+        raise ApiError(400, "only for LG TVs", key="err_only_lg")
+    try:
+        data, kind = await tv.icon(request.match_info["id"])
+    except (ValueError, TVUnavailable, ClientError, asyncio.TimeoutError) as e:
+        raise ApiError(404, str(e), key=getattr(e, "key", None) or "err_lg_no_icon",
+                       vars=getattr(e, "vars", None) or {"id": request.match_info["id"]})
+    return web.Response(body=data, content_type=kind.split(";")[0], headers={"Cache-Control": "max-age=86400"})
 
 
 async def h_roku_apps(request):
@@ -1170,11 +1391,14 @@ async def h_appletv_claim(request):
     data = await body(request)
     code = str(data.get("code") or "").strip()
     ip = client_ip(request)
+    check_pair_lock(ip)
     if is_rate_limited(ip):
         raise ApiError(429, "Too many wrong codes. Please wait a minute.", key="err_too_many_codes")
     found = appletv_codes.pop(code, None) if re.fullmatch(r"\d{6}", code) else None
     if not found or found[0] <= time.monotonic() or found[1] not in TVS:
         record_failed_attempt(ip, code)
+        if any(exp > time.monotonic() for exp, _ in appletv_codes.values()):
+            pair_wrong(ip=ip, guess=code[:12])   # only while a code is live: nobody can keep the claim locked
         await asyncio.sleep(0.3)
         raise ApiError(401, "that code is not valid (a code works once, for ten minutes)", key="err_invalid_code_10m")
     t = TVS[found[1]]
@@ -2160,18 +2384,108 @@ async def h_ask(request):
 
 # ---------- Ask AI on the TV, and messages and designs from the person's own AI agent (say.py) ----------
 async def h_say(request):
+    if request.query.get("home") == "1":   # the TV home itself (ask.js), not an agent reading it
+        say.heard(_current.get())
     return ok(**say.snapshot(_current.get(), claude._last.get(_current.get() or "default")))
 
 
 async def h_say_message(request):
     data = await body(request)
-    return ok(message=say.message(_current.get(), data.get("text"), data.get("from"), data.get("seconds")))
+    m = say.message(_current.get(), data.get("text"), data.get("from"), data.get("seconds"))
+    out = {"message": m}
+    # An LG shows it as its own pop-up over Netflix or an input too, when couch-tv is not in front
+    # (lg.LGTV.popup). It never holds the answer up for long and never fails the message.
+    t = TVS.get(_current.get())
+    if data.get("popup") is not False and hasattr(t, "popup"):
+        out["popup"] = await t.popup(f'{m["from"]}: {m["text"]}')
+    return ok(**out)
+
+
+def _popups_state(t):
+    can = hasattr(t, "popup") and getattr(t, "popups", False)
+    until = t.popups_paused_until if can and t.popups_paused() else 0
+    return {"supported": bool(can),
+            "paused_until": datetime.fromtimestamp(until, HOME_TZ).isoformat(timespec="seconds") if until else None}
+
+
+# Do Not Disturb for an LG's pop-ups (the home's Controls panel): GET reads it, POST {"minutes": n} holds
+# them for n minutes (0 lets them through again). Messages still reach couch-tv's home either way.
+async def h_popups_get(request):
+    return ok(**_popups_state(TVS.get(_current.get())))
+
+
+async def h_popups_set(request):
+    data = await body(request)
+    t = TVS.get(_current.get())
+    if not _popups_state(t)["supported"]:
+        raise ApiError(400, "this TV has no pop-ups", key="err_popups_unsupported")
+    try:
+        minutes = float(data.get("minutes"))
+    except (TypeError, ValueError):
+        raise ApiError(400, "minutes is required (0 lets pop-ups through again)", key="err_minutes_required")
+    if not 0 <= minutes <= t.MAX_PAUSE_MINUTES:
+        raise ApiError(400, f"minutes must be 0 to {t.MAX_PAUSE_MINUTES}", key="err_minutes_range")
+    t.pause_popups(minutes)
+    return ok(**_popups_state(t))
+
+
+# LG's own controls, for the home's LG tiles (an LG with the bridge only): GET reads the inputs and the
+# sound output, and says which picture and sound mode couch-tv set last (LG gives no way to read them);
+# POST {"picture_mode": "vivid"}, {"sound_mode": "movie"} or {"sound_output": "tv_speaker"} changes one.
+# The names are LG's own (lg.PICTURE_MODES, SOUND_MODES, SOUND_OUTPUTS).
+def _lg_controls_tv():
+    t = TVS.get(_current.get())
+    if not hasattr(t, "set_picture_mode"):
+        raise ApiError(400, "only an LG has these controls", key="err_lg_controls_unsupported")
+    return t
+
+
+async def _lg_state(t, inputs=True):
+    on = bool(t.connected and t.registered and t.is_on is not False)
+    return {"supported": True, "on": on,
+            "sound_output": await t.sound_output() if on else None,
+            "inputs": (await t.inputs() if on else []) if inputs else None,
+            "picture_mode": t.picture_mode_set, "sound_mode": t.sound_mode_set,
+            "picture_modes": list(lg.PICTURE_MODES), "sound_modes": list(lg.SOUND_MODES),
+            "sound_outputs": list(lg.SOUND_OUTPUTS)}
+
+
+async def h_lg_controls_get(request):
+    return ok(**await _lg_state(_lg_controls_tv()))
+
+
+async def h_lg_controls_set(request):
+    data = await body(request)
+    t = _lg_controls_tv()
+    setters = (("picture_mode", t.set_picture_mode), ("sound_mode", t.set_sound_mode), ("sound_output", t.set_sound_output))
+    chosen = [(k, fn) for k, fn in setters if k in data]
+    if len(chosen) != 1:
+        raise ApiError(400, "give one of picture_mode, sound_mode or sound_output", key="err_lg_one_control")
+    k, fn = chosen[0]
+    if not isinstance(data[k], str):
+        raise ApiError(400, f"{k} must be one of LG's names", key="err_lg_bad_value", vars={"value": str(data[k])})
+    try:
+        await fn(data[k])
+    except lg.LGError as e:
+        raise ApiError(502, f"the TV said no: {e}", key=getattr(e, "key", None), vars=getattr(e, "vars", None))
+    record_action(request, "lg_control", {k: data[k]}, True)
+    return ok(**await _lg_state(t, inputs=False))
 
 
 async def h_say_design(request):
     data = await body(request)
     # the TV fetches it and always asks "Use this design?" first: someone at the TV says yes
-    return ok(design=say.design(_current.get(), data.get("code")), asks_first=True)
+    # listening: the TV home asked in the last 30 s; false means it shows the design when it next opens
+    # (within 10 minutes, ask.js), and the phone remote says so instead of "Sent"
+    return ok(design=say.design(_current.get(), data.get("code"), data.get("from")), asks_first=True,
+              listening=say.listening(_current.get()))
+
+
+async def h_say_scene(request):
+    data = await body(request)
+    sc = say.scene(_current.get(), data.get("pick"))   # anything but next or prev: a 400
+    # listening false: the TV home is not on screen now, so the phone remote says it changes once it is
+    return ok(scene=sc, listening=say.listening(_current.get()))
 
 
 async def h_recs(request):
@@ -2179,6 +2493,286 @@ async def h_recs(request):
     picks, updated = await claude.cached_recs(who, lang=home_settings().get("settings", {}).get("lang"))
     return web.json_response({"ok": True, "updated": updated,
                               "continue": continue_items(who, request_base(request)), "picks": picks})
+
+
+# ---------- the phone's Home settings page (on-tv/web/setup.html), served here for a bridge TV ----------
+# Same page and endpoints as the on-TV app's /setup (Server.kt), with the bridge's own key: the 6 digit
+# code from the TV's Home settings QR (or "Show a code on the TV") is swapped for the pairing key, the
+# key the phone remote pairs with. At home and a design's widget settings stay in the TV home's own
+# store: they are handed to it through phonepage.py (the TV home asks GET /api/phone/inbox).
+PHONE_KEYS = ("place", "photos")          # Home settings keys the phone's page changes (SettingsMerge.PHONE_KEYS)
+PHONE_PATCH_KEYS = {"place"}              # what settings_patch may change (Server.kt PATCH_KEYS)
+ATHOME_EDIT_KEYS = {"note", "lists", "wifi", "guide", "cal_url", "stay_url", "checkin", "checkout", "widget_set", "design_apps"}
+_TV_ID_SAFE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+_pair_start_at = [0.0]
+_photo_one = [None]   # (loop, asyncio.Semaphore(1)), made in the running loop: one phone photo decoded at a time
+
+
+def _same_site_only(request):
+    """The code calls answer only the phone's page itself (its own http address) or a client with no
+    Origin: never Origin null or file:, which any web page can send from a sandboxed frame (the TV apps
+    that send those never pair by code)."""
+    origin = (request.headers.get("Origin") or "").strip().lower()
+    if origin and not origin.startswith(("http://", "https://")):
+        raise ApiError(403, "forbidden origin", key="err_something_wrong")
+
+
+async def pair_with_code(request, pin):
+    """POST /api/pair {"pin": "123456"}: the code shown on the TV, once, for the pairing key."""
+    _same_site_only(request)
+    check_pair_lock()   # 15 wrong codes in 10 minutes, while a code was live, lock code pairing for 10 minutes
+    ip = client_ip(request)
+    # one address: 5 different wrong codes in 10 minutes, then it waits (about 720 guesses a day at most)
+    if is_rate_limited(ip):
+        raise ApiError(429, "Too many wrong codes. Wait a minute, then try again.", key="err_too_many_codes")
+    wait = phonepage.address_wait(ip, PAIR_LOCK_WINDOW, time.monotonic())
+    if wait:
+        mins = max(1, -(-wait // 60))
+        raise ApiError(429, f"Too many wrong codes. Wait {mins} min, then try again.",
+                       key="err_pairing_locked", vars={"minutes": mins}, retry_after=wait)
+    await asyncio.sleep(0.4)   # slows guessing a little more (Server.kt)
+    check_pair_lock()   # (a lock made while this one waited)
+    was_live = phonepage.current_pin() is not None
+    if not phonepage.pair(pin, ip):
+        if was_live:
+            # only a guess at a live code counts (with no code there is nothing to guess, so nobody can keep
+            # pairing locked that way), and the same wrong code again from one address is not a new guess
+            record_failed_attempt(ip, "pin:" + str(pin))
+            if phonepage.counts_for_lock(ip, pin, PAIR_LOCK_WINDOW, time.monotonic()):
+                pair_wrong()
+        raise ApiError(401, "That code has expired. Ask the TV for a new one." if not phonepage.current_pin()
+                       else "That code is not right. Check the TV.", key="err_code_expired" if not phonepage.current_pin() else "err_code_wrong")
+    # no pairing key set: every call is open already, so there is nothing to hand over
+    return ok(paired=True, token=config.PAIRING_KEY or "open")
+
+
+async def h_pair_start(request):
+    """"Show a code on the TV" on the phone's pairing screen: the TV's live code (the one in its QR), or a new
+    one when it has 90 s or less left, shown as a line on that TV's home. Never swaps a live code."""
+    _same_site_only(request)
+    check_pair_lock()
+    now = time.time()
+    if now - _pair_start_at[0] < 5:
+        raise ApiError(429, "A code is on the TV already. Wait a moment, then ask again.", key="err_code_on_tv")
+    _pair_start_at[0] = now
+    phonepage.show_pin(_current.get())
+    return ok(digits=6, expires_in=phonepage.pin_seconds_left(), note="The code is on the TV now.", **messages.note_fields("note_code_on_tv"))
+
+
+def phone_extras():
+    """What the phone's Home settings page reads besides the settings: that this is a home computer
+    (the page leaves out what only the on-TV app does), the people and the town now."""
+    w = config.WEATHER or {}
+    kind = next((t.get("kind") for t in TV_CONFIG["tvs"] if t["id"] == _current.get()), None)
+    # what draws this TV's home: the couch-tv home page ("web": Samsung, LG, Android TV...), the Roku channel,
+    # the Apple TV app, or nothing of couch-tv's (a VIZIO: the phone remote only). Only the web home keeps At
+    # home, your photos and a design's widgets; the others take the town and the people from here.
+    home = {"roku": "roku", "appletv": "appletv", "vizio": "none"}.get(kind, "web")
+    return {"mode": "bridge", "home": home, "people": [{"id": p["id"], "name": p["name"]} for p in config.PEOPLE],
+            "weather": {"place": w.get("place")} if w.get("place") else None,
+            "tv_name": next((t.get("name") for t in TV_CONFIG["tvs"] if t["id"] == _current.get()), "") or ""}
+
+
+def _write_settings(settings):
+    updated = settings_stamp()
+    store._write(_settings_path(), {"settings": settings, "updated": updated})
+    phonepage.settings_changed(_current.get(), updated)
+    return updated
+
+
+def settings_patch(p):
+    """The phone's change to Home settings: only the keys it names (null takes one out), so a town picked
+    on the phone never undoes a look picked on the TV. "place" is the home's Location, as the TV saves it."""
+    if not isinstance(p, dict) or not p:
+        raise ApiError(400, "settings_patch must be an object", key="err_body_must_be_json_object")
+    for k in p:
+        if k not in PHONE_PATCH_KEYS:
+            raise ApiError(400, f"{k} is not changed from the phone", key="err_unknown_key", vars={"key": k})
+    pl = p.get("place")
+    if pl is not None:
+        if not isinstance(pl, dict):
+            raise ApiError(400, "place must be an object or null", key="err_body_must_be_json_object")
+        if not (_num(pl.get("lat"), -90, 90) and _num(pl.get("lon"), -180, 180)) or not str(pl.get("name") or "").strip():
+            raise ApiError(400, "place needs a name, and lat and lon as numbers", key="err_body_must_be_json_object")
+    s = dict(home_settings()["settings"])
+    for k, v in p.items():
+        if v is None:
+            s.pop(k, None)
+        else:
+            s[k] = v
+    s = clean_settings(s)
+    updated = _write_settings(s)
+    return {"settings": s, "updated": updated}
+
+
+async def h_phone_link(request):
+    """For the TV home's Home settings QR and Hold OK, Edit on your phone: this computer's /setup with a
+    pairing code inside (#pin=, the phone remote's pairing QR format). Only the TV home asks (it has the
+    key); the address is the one the TV reached this computer by, so the phone on the same Wi-Fi can too."""
+    host = (request.headers.get("Host") or "").strip()
+    name = host_name(host)
+    if not name or name in ("localhost", "::1") or name.startswith("127."):
+        ip = lan_ipv4()
+        if not ip:
+            raise ApiError(503, "This computer is not on a network yet.", key="err_something_wrong")
+        host = f"{ip}:{PORT}"
+    check_pair_lock()   # locked: no QR with a code that cannot work (the TV home hides it and asks again)
+    tv = _current.get()
+    q = f"?tv={tv}" if tv != DEFAULT_TV and _TV_ID_SAFE.fullmatch(tv) else ""
+    pin = phonepage.pin_for_qr(tv)
+    return ok(url=f"http://{host}/setup{q}#pin={pin}", pin_expires_in=phonepage.pin_seconds_left())
+
+
+def _athome_answer(r):
+    if r is None:
+        return ok(live=False, queued=True)
+    if r.get("refused"):
+        raise ApiError(409, str(r.get("error") or "Open the Couch TV home on the TV first, then save again."), key="err_tv_home_closed")
+    if not r.get("ok"):
+        raise ApiError(400, str(r.get("error") or "That did not save."), key="err_something_wrong")
+    return ok(live=True, athome=r.get("athome") if isinstance(r.get("athome"), dict) else {})
+
+
+async def h_athome_get(request):
+    view = phonepage.read(_current.get())
+    return ok(live=False) if view is None else ok(live=True, athome=view)
+
+
+async def h_athome_set(request):
+    data = await body(request)
+    e = data.get("edit")
+    if not isinstance(e, dict) or not e:
+        raise ApiError(400, "edit is required", key="err_body_must_be_json_object")
+    if phonepage.json_size(e) > phonepage.EDIT_MAX:
+        raise ApiError(413, "That is too much to send at once.", key="err_too_big")
+    bad = [k for k in e if k not in ATHOME_EDIT_KEYS]
+    if bad:
+        raise ApiError(400, f"{bad[0]} is not changed from the phone", key="err_unknown_key", vars={"key": bad[0]})
+    try:
+        r = await phonepage.edit(_current.get(), e)
+    except phonepage.Refused as x:
+        raise ApiError(x.status, str(x), key=x.key)
+    return _athome_answer(r)
+
+
+async def h_phone_inbox(request):
+    """The TV home's side: the phone's changes waiting for it, and what else it should know now."""
+    return ok(**phonepage.inbox(_current.get()))
+
+
+async def h_phone_view(request):
+    data = await body(request)
+    v = data.get("athome")
+    if v is not None and not isinstance(v, dict):
+        raise ApiError(400, "athome must be an object or null", key="err_body_must_be_json_object")
+    if phonepage.json_size(v) > phonepage.VIEW_MAX:
+        raise ApiError(413, "too big", key="err_too_big")
+    phonepage.take_view(_current.get(), v)
+    return ok()
+
+
+async def h_phone_done(request):
+    data = await body(request)
+    eid, result = data.get("id"), data.get("result")
+    if not isinstance(eid, int) or isinstance(eid, bool) or not isinstance(result, dict):
+        raise ApiError(400, "id (a number) and result (an object) are required", key="err_body_must_be_json_object")
+    if phonepage.json_size(result) > phonepage.VIEW_MAX:
+        raise ApiError(413, "too big", key="err_too_big")
+    return ok(taken=phonepage.done(_current.get(), eid, result))
+
+
+def _photo_count(s):
+    return len(s.get("photos") or [])
+
+
+def _listed_photos():
+    names = set()
+    for t in TV_CONFIG["tvs"]:
+        d = store._read(os.path.join(store.DATA, f"settings.{t['id']}.json"), None)
+        for ph in ((d or {}).get("settings") or {}).get("photos") or []:
+            if isinstance(ph, dict) and isinstance(ph.get("file"), str):
+                names.add(ph["file"])
+    return names
+
+
+async def h_photos_add(request):
+    """A photo from the phone's Home settings page: the picture itself is the body (up to 25 MB), read
+    only after the key was checked (the middleware). A refused upload closes the connection, so its
+    unread bytes are never taken as the next request."""
+    def refuse(status, msg):
+        resp = web.json_response({"ok": False, "error": msg}, status=status)
+        resp.force_close()
+        return resp
+    length = request.content_length
+    if not length:
+        return refuse(400, "No photo came through. Try again.")
+    if length > phonepage.PHOTO_MAX_UPLOAD:
+        return refuse(413, "That photo is too big. Pick one under 25 MB.")
+    if _photo_count(home_settings()["settings"]) >= MAX_PHOTOS:
+        return refuse(409, f"The TV holds {MAX_PHOTOS} photos. Remove one first.")
+    raw = bytearray()
+    async for chunk in request.content.iter_chunked(64 * 1024):
+        raw.extend(chunk)
+        if len(raw) > phonepage.PHOTO_MAX_UPLOAD:
+            return refuse(413, "That photo is too big. Pick one under 25 MB.")
+    loop = asyncio.get_running_loop()
+    if _photo_one[0] is None or _photo_one[0][0] is not loop:
+        _photo_one[0] = (loop, asyncio.Semaphore(1))
+    try:
+        # one photo at a time: decoding a big picture takes a lot of memory, and a small home computer
+        # must never decode several at once
+        async with _photo_one[0][1]:
+            name = await asyncio.get_running_loop().run_in_executor(None, phonepage.make_photo, bytes(raw), store.DATA)
+    except phonepage.Refused as x:
+        return refuse(x.status, str(x))
+    s = dict(home_settings()["settings"])
+    photos = list(s.get("photos") or [])
+    if len(photos) >= MAX_PHOTOS:
+        os.remove(os.path.join(phonepage.photo_dir(store.DATA), name))
+        return refuse(409, f"The TV holds {MAX_PHOTOS} photos. Remove one first.")
+    pid = format(int(time.time() * 1000), "x")[-8:] + secrets.token_hex(2)
+    photo = {"id": pid, "file": name}
+    photos.append(photo)
+    s["photos"] = photos
+    _write_settings(clean_settings(s))
+    phonepage.drop_strays(store.DATA, _listed_photos())
+    return ok(photo=photo, count=len(photos))
+
+
+async def h_photos_remove(request):
+    data = await body(request)
+    pid = data.get("id")
+    s = dict(home_settings()["settings"])
+    photos = [p for p in (s.get("photos") or []) if isinstance(p, dict)]
+    gone = next((p for p in photos if p.get("id") == pid), None) if isinstance(pid, str) and pid else None
+    if gone is None:
+        raise ApiError(404, "That photo is not on the TV any more.", key="err_not_found")
+    s["photos"] = [p for p in photos if p is not gone]
+    _write_settings(clean_settings(s))
+    path = phonepage.photo_path(store.DATA, gone.get("file"))
+    if path and gone.get("file") not in _listed_photos():
+        with contextlib.suppress(OSError):
+            os.remove(path)
+    return ok(count=len(s["photos"]))
+
+
+async def h_photo_get(request):
+    """A photo the phone sent, for the TV home's scenes and the phone page's list (the key is needed)."""
+    path = phonepage.photo_path(store.DATA, request.match_info.get("name"))
+    if not path:
+        raise ApiError(404, "no such photo", key="err_not_found")
+    # the name is new for every photo, so the TV may keep it; private: never in a shared cache
+    return web.FileResponse(path, headers={"Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400"})
+
+
+async def h_setup_page(request):
+    return web.FileResponse(os.path.join(PHONE_PAGE_DIR, "setup.html"),
+                            headers={"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"})
+
+
+async def h_setup_shim(request):
+    return web.FileResponse(os.path.join(PHONE_PAGE_DIR, "shim.js"),
+                            headers={"Content-Type": "application/javascript", "Cache-Control": "no-cache"})
 
 
 async def h_api_missing(request):
@@ -2485,35 +3079,50 @@ WMO = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog"
        61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Rain", 67: "Rain",
        80: "Showers", 81: "Showers", 82: "Heavy showers", 95: "Storms", 96: "Storms", 99: "Storms"}
 weather_cache = {"at": 0.0, "data": None}
+_weather_by_town = {}   # a TV whose town was picked in Home settings (the TV or the phone's page): {(lat, lon): cache}
 
 
-async def get_weather():
-    if weather_cache["data"] and time.time() - weather_cache["at"] < WEATHER_EVERY:
-        return weather_cache["data"]
+def tv_town():
+    """This TV's town from its Home settings (the TV's Location, or the phone's Home settings page), else None:
+    Roku and Apple TV read the weather from here, so a town picked on the phone reaches them too."""
+    pl = home_settings()["settings"].get("place")
+    if isinstance(pl, dict) and _num(pl.get("lat"), -90, 90) and _num(pl.get("lon"), -180, 180):
+        return {"lat": pl["lat"], "lon": pl["lon"], "place": str(pl.get("name") or "")[:40],
+                "timezone": str(pl.get("timezone") or "auto")}
+    return None
+
+
+async def get_weather(at=None):
+    cache = weather_cache if at is None else _weather_by_town.setdefault((at["lat"], at["lon"]), {"at": 0.0, "data": None})
+    if len(_weather_by_town) > 20:
+        _weather_by_town.clear()
+    where = at or dict(WEATHER_AT, timezone=config.WEATHER["timezone"])
+    if cache["data"] and time.time() - cache["at"] < WEATHER_EVERY:
+        return cache["data"]
     import aiohttp
     url = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
            "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min"
-           "&timezone={tz}&forecast_days=1").format(tz=config.WEATHER["timezone"].replace("/", "%2F"), **WEATHER_AT)
+           "&timezone={tz}&forecast_days=1").format(tz=str(where["timezone"]).replace("/", "%2F"), lat=where["lat"], lon=where["lon"])
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as s:
             async with s.get(url) as r:
                 j = await r.json()
         cur, day = j["current"], j.get("daily", {})
         code = int(cur.get("weather_code", -1))
-        weather_cache["data"] = {
-            "place": WEATHER_AT["place"], "temp": round(cur["temperature_2m"]),
+        cache["data"] = {
+            "place": where["place"], "temp": round(cur["temperature_2m"]),
             "code": code, "text": WMO.get(code, ""), "is_day": bool(cur.get("is_day")),
             "high": round(day["temperature_2m_max"][0]) if day.get("temperature_2m_max") else None,
             "low": round(day["temperature_2m_min"][0]) if day.get("temperature_2m_min") else None,
         }
-        weather_cache["at"] = time.time()
+        cache["at"] = time.time()
     except Exception as e:  # keep the last good reading; the home shows the date alone without one
         log.warning("weather: %s", e)
-    return weather_cache["data"]
+    return cache["data"]
 
 
 async def h_weather(request):
-    w = await get_weather()
+    w = await get_weather(tv_town())
     if not w:
         raise ApiError(503, "No weather right now.", key="err_no_weather")
     return ok(**w)
@@ -2539,6 +3148,22 @@ async def h_custom_cards(request):
     """The household's own cards for the TV home: display only, cleaned and capped. Empty when off."""
     force = request.query.get("force") in ("1", "true")
     return ok(cards=await custom_cards.get(config.CUSTOM_CARDS, log, force=force))
+
+
+# ---------- trending on your apps (home.trending, bridge/trending.py) ----------
+async def h_trending(request):
+    """What is trending in the home's country on the apps this TV has, for the home's Keep watching
+    row. The TV home asks only while the row is switched on."""
+    # the apps this TV has; before its list is first read, every app the bridge knows
+    known = await installed_packages(wait=False) is not None
+    have = {a["id"]: a for a in apps.APPS if a.get("jw") and (not known or is_installed(a))}
+
+    def app_of(service):
+        a = have.get(service)
+        return {"id": a["id"], "name": a["name"], "package": pkg_of(a)} if a else None
+
+    items, updated = await trending.get(app_of, log=log)
+    return ok(items=items, updated=updated)
 
 
 # ---------- app order, arranged from the phone ----------
@@ -2662,6 +3287,8 @@ def clean_settings(s):
         # two decimals is the town, never the house
         out["place"] = {"name": str(p.get("name") or "")[:80], "lat": round(p["lat"], 2), "lon": round(p["lon"], 2),
                         "timezone": str(p.get("timezone") or "auto")[:64]}
+        if isinstance(p.get("area"), str) and p["area"].strip():   # the region and country the TV shows under the town
+            out["place"]["area"] = p["area"].strip()[:80]
     if isinstance(s.get("wx_show"), bool):
         out["wx_show"] = s["wx_show"]
     if s.get("wx_unit") in ("c", "f"):
@@ -2681,16 +3308,24 @@ def clean_settings(s):
         out["glass"] = s["glass"]
     if isinstance(s.get("glass_icons"), bool):
         out["glass_icons"] = s["glass_icons"]
+    if s.get("icon_set") in config.ICON_SETS:   # Home settings, Look, Icon style (g24)
+        out["icon_set"] = s["icon_set"]
     if isinstance(s.get("moving_tiles"), bool):   # the focused tile's slow sway (#52)
         out["moving_tiles"] = s["moving_tiles"]
     if s.get("dock") in ("mac", "classic"):   # the Mac-style dock
         out["dock"] = s["dock"]
     if isinstance(s.get("lighter"), bool):   # lighter home for a slow box (#58)
         out["lighter"] = s["lighter"]
+    if isinstance(s.get("show_clock"), bool):   # Look, Show the clock (g17)
+        out["show_clock"] = s["show_clock"]
+    if s.get("hi_res") in ("auto", "always", "off"):   # Look, Sharp pictures on a 4K TV (g30)
+        out["hi_res"] = s["hi_res"]
     if isinstance(s.get("glass_amount"), int) and not isinstance(s.get("glass_amount"), bool) and 1 <= s["glass_amount"] <= 5:
         out["glass_amount"] = s["glass_amount"]
     if s.get("clock_style") in ("frosted", "liquid"):
         out["clock_style"] = s["clock_style"]
+    if s.get("digits") in ("latin", "arab"):
+        out["digits"] = s["digits"]
     if isinstance(s.get("clock_seconds"), bool):
         out["clock_seconds"] = s["clock_seconds"]
     if isinstance(s.get("football_leagues"), list):
@@ -2701,6 +3336,21 @@ def clean_settings(s):
         out["now_playing"] = s["now_playing"]
     if isinstance(s.get("keep_watching"), bool):
         out["keep_watching"] = s["keep_watching"]
+    if s.get("keep_watching_style") in ("card", "poster"):   # Night: wide cards or poster tiles (#192)
+        out["keep_watching_style"] = s["keep_watching_style"]
+    sp = s.get("spotify")   # Home settings, Spotify (the local Now playing card): only the known keys
+    if isinstance(sp, dict):
+        o = {k: sp[k] for k in ("enabled", "show_card", "controls", "show_app", "hide_idle") if isinstance(sp.get(k), bool)}
+        if config.spotify_seek(sp.get("seek_seconds")):   # the one rule: config.SPOTIFY_SEEK_STEPS
+            o["seek_seconds"] = sp["seek_seconds"]
+        if sp.get("title_mode") in ("dots", "pingpong", "continuous"):
+            o["title_mode"] = sp["title_mode"]
+        if sp.get("align") in ("classic", "center"):
+            o["align"] = sp["align"]
+        if o:
+            out["spotify"] = o
+    if isinstance(s.get("trending"), bool):
+        out["trending"] = s["trending"]
     if isinstance(s.get("ambient_music"), bool):
         out["ambient_music"] = s["ambient_music"]
     if isinstance(s.get("sun_sync"), bool):
@@ -2709,6 +3359,10 @@ def clean_settings(s):
         out["ambient_weather"] = s["ambient_weather"]
     if isinstance(s.get("ambient_sun_grade"), bool):
         out["ambient_sun_grade"] = s["ambient_sun_grade"]
+    if isinstance(s.get("shabbat"), bool):
+        out["shabbat"] = s["shabbat"]
+    if isinstance(s.get("shabbat_look"), bool):
+        out["shabbat_look"] = s["shabbat_look"]
     if s.get("nav_sound") in ("system", "soft", "off"):
         out["nav_sound"] = s["nav_sound"]
     if s.get("start_focus") in ("people", "apps", "keep_watching"):
@@ -2742,31 +3396,135 @@ def clean_settings(s):
         out["hidden_apps"] = [x for x in dict.fromkeys(s["hidden_apps"]) if isinstance(x, str) and _PACKAGE.fullmatch(x)][:200]
     if isinstance(s.get("quick"), list):
         out["quick"] = [x for x in dict.fromkeys(s["quick"]) if x in config.QUICK_IDS]
+    if isinstance(s.get("cc_order"), list):   # the Controls panel's tiles, as arranged with a long press of OK
+        out["cc_order"] = [x for x in dict.fromkeys(s["cc_order"]) if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]{0,23}", x)][:40]
+    if isinstance(s.get("cc_hidden"), list):   # the Controls panel's tiles hidden with a long press of OK
+        out["cc_hidden"] = [x for x in dict.fromkeys(s["cc_hidden"]) if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]{0,23}", x)][:40]
     sc = s.get("soundscape")
     if isinstance(sc, dict) and sc.get("type") in config.SOUNDSCAPE_TYPES:
         out["soundscape"] = {"type": sc["type"], "volume": config._float(sc.get("volume"), 0.5, 0.0, 1.0),
                              "fade_with_sleep": sc.get("fade_with_sleep") is not False}
     if isinstance(s.get("smart_idle"), dict):
         out["smart_idle"] = config._smart_idle(s["smart_idle"])
+    # the Inputs tile (#154) and the row that follows the app: the TV writes both, so the copy keeps them
+    for k in ("input_tile", "shelf_follows_app"):
+        if isinstance(s.get(k), bool):
+            out[k] = s[k]
+    if isinstance(s.get("widgets_design"), str) and re.fullmatch(r"-?[0-9]{1,12}", s["widgets_design"]):   # which design the widget settings were set on
+        out["widgets_design"] = s["widgets_design"]
+    w = clean_widget_settings(s.get("widgets"))
+    if w is not None:
+        out["widgets"] = w
+    # what the design said for each design-kept widget setting (short hashes), so a resend that changes
+    # only one choice drops only that override
+    b = clean_widget_settings(s.get("widgets_base"))
+    if b is not None:
+        out["widgets_base"] = b
+    return out
+
+
+_WS_KEY = re.compile(r"[A-Za-z0-9_/-]{1,70}\|[a-z]{1,20}")
+_WS_NAME = re.compile(r"[A-Za-z0-9_]{1,30}")
+
+
+def _ws_value(v):
+    """One widget setting's value, in a shape the TV home writes, or None to drop it."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v if math.isfinite(v) else None
+    if isinstance(v, str):
+        return v if len(v) <= 600 else None
+    if isinstance(v, list):
+        if len(v) > 16 or not all((isinstance(x, str) and len(x) <= 600) or (isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)) for x in v):
+            return None
+        return list(v)
+    if isinstance(v, dict) and _num(v.get("lat"), -90, 90) and _num(v.get("lon"), -180, 180):
+        # a place: the town, never the house (two decimals)
+        p = {"name": str(v.get("name") or "")[:60], "lat": round(v["lat"], 2), "lon": round(v["lon"], 2), "timezone": str(v.get("timezone") or "auto")[:64]}
+        if v.get("area"):
+            p["area"] = str(v["area"])[:80]
+        return p
+    return None
+
+
+def clean_widget_settings(w):
+    """Each widget's own settings (ST.widgets in the TV home: docs/WIDGET-SETTINGS-CONTRACT.md):
+    { "<object id>|<kind>": { "<setting>": value } }. Kept as the TV wrote them, checked, so the copy
+    the bridge hands back never drops them (and the home never starts again for nothing)."""
+    if not isinstance(w, dict):
+        return None
+    out = {}
+    for k in list(w)[:60]:
+        if not isinstance(k, str) or not _WS_KEY.fullmatch(k) or not isinstance(w[k], dict):
+            continue
+        vals = {}
+        for name in list(w[k])[:16]:
+            if not isinstance(name, str) or not _WS_NAME.fullmatch(name):
+                continue
+            v = _ws_value(w[k][name])
+            if v is not None:
+                vals[name] = v
+        if vals:
+            out[k] = vals
     return out
 
 
 async def h_settings_get(request):
-    return ok(**home_settings())
+    return ok(**home_settings(), **phone_extras())
 
 
 async def h_settings_set(request):
     data = await body(request)
+    if "settings" not in data and "settings_patch" in data:
+        return ok(**settings_patch(data.get("settings_patch")), **phone_extras())
     s = data.get("settings")
     if not isinstance(s, dict):
         raise ApiError(400, "settings (an object) is required", key="err_settings_object_required")
     if len(json.dumps(s)) > SETTINGS_MAX:
         raise ApiError(413, "settings are too big", key="err_settings_too_big")
     cleaned = clean_settings(s)
-    updated = now_iso()
+    # The TV home sends its whole copy with "seen", the "updated" it last read. If the phone's Home
+    # settings page changed the town or a photo since, the TV's copy is older: those keys stay as they
+    # are here, and "kept" tells the TV home to take them (the on-TV app's SettingsMerge, the same rule).
+    kept = []
+    seen = data.get("seen")
+    now = home_settings()
+    if isinstance(seen, str) and seen and now["updated"] and seen != now["updated"]:
+        for k in PHONE_KEYS:
+            if k in now["settings"]:
+                cleaned[k] = now["settings"][k]
+            else:
+                cleaned.pop(k, None)
+            kept.append(k)
+    elif not isinstance(seen, str):
+        # an older TV home sends no "seen" and knows nothing of the phone's photos: they stay listed
+        mine = [p for p in (now["settings"].get("photos") or []) if isinstance(p, dict) and phonepage.PHOTO_NAME.fullmatch(str(p.get("file") or ""))]
+        have = {p.get("id") for p in (cleaned.get("photos") or []) if isinstance(p, dict)}
+        add = [p for p in mine if p.get("id") not in have]
+        if add:
+            cleaned["photos"] = (list(cleaned.get("photos") or []) + add)[:MAX_PHOTOS]
+            kept.append("photos")
+    before = _listed_photos()
+    updated = settings_stamp()
     store._write(_settings_path(), {"settings": cleaned, "updated": updated})
+    _drop_unlisted_photos(before)
     record_action(request, "settings", {"keys": sorted(cleaned)}, True)
-    return ok(settings=cleaned, updated=updated)
+    return ok(settings=cleaned, updated=updated, kept=kept)
+
+
+def _drop_unlisted_photos(before):
+    """A phone photo taken off on the TV: its file goes now (it was listed, so no upload is in flight),
+    and any older file nobody lists goes too."""
+    after = _listed_photos()
+    if before == after:
+        return
+    for f in before - after:
+        path = phonepage.photo_path(store.DATA, f)
+        if path:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+    phonepage.drop_strays(store.DATA, after)
 
 
 # ---------- the guest's name for the Welcome widget, typed on the TV or the phone remote ----------
@@ -2867,6 +3625,37 @@ def _tv_ips():
     return _tv_addrs["ips"]
 
 
+_tv_by_addr = {"at": 0.0, "map": {}}
+
+
+def tv_id_of(request):
+    """The id (config.json) of the TV asking, found by its address; None for this computer, a phone or anything else."""
+    ip = client_ip(request)
+    if not ip:
+        return None
+    if time.time() - _tv_by_addr["at"] > 300:
+        m = {}
+        for c in config.TVS:
+            h = config.tv_host(c)
+            if not h:
+                continue
+            try:
+                for a in socket.getaddrinfo(str(h), None):
+                    m.setdefault(a[4][0], c["id"])
+            except OSError:
+                pass
+        _tv_by_addr.update(at=time.time(), map=m)
+    return _tv_by_addr["map"].get(ip)
+
+
+def room_of(request):
+    """The room the account gave the TV asking (bridge/rooms.py), or None: no cap."""
+    try:
+        return HA.direct.room(tv_id_of(request)) if HA.direct else None
+    except Exception:
+        return None
+
+
 def secret_caller_ok(request):
     if config.PAIRING_KEY:
         return True   # the middleware has already checked the key on every /api/ call
@@ -2885,7 +3674,7 @@ def tv_or_paired(handler):
 
 @tv_or_paired
 async def h_direct(request):
-    """Set up Hue or AirTouch from the TV: Home settings, couch-tv Studio, Smart home."""
+    """Set up Hue or AirTouch from the TV: Home settings, Designs, Smart home."""
     data = await body(request)
     what, d = str(data.get("action") or ""), HA.direct
     if what == "status":
@@ -2921,7 +3710,18 @@ async def h_stay_names(request):
 
 
 async def h_ha_info(request):
-    return ok(info=HA.info(), status=HA.status())
+    # phone: this bridge serves the phone page that sets smart home up (bridge/haphone.py, /ha)
+    return ok(info=rooms.info(room_of(request), HA.info()), status=dict(HA.status(), phone=True))
+
+
+# Smart home set up from a phone: the TV shows a QR code for /ha (bridge/haphone.py). One entry URL,
+# /ha/?k=<key>, which another page (a phone Home settings page) may link to through /api/ha/phone.
+HA_PHONE = haphone.Phone(HA, LAUNCHER_DIR, PORT, lan_ipv4)
+
+
+@tv_or_paired
+async def h_ha_phone(request):
+    return ok(result=HA_PHONE.start())
 
 
 @tv_or_paired
@@ -2930,7 +3730,26 @@ async def h_ha(request):
     action = str(data.get("action") or "")
     if action not in smarthome.ACTIONS:
         return ok(result={"ok": False, "error": "refused"})
-    return ok(result=await HA.answer(action, data.get("entity"), data.get("value")))
+    # per room: a TV whose room the account set never reaches another room's air con, lights or speakers (bridge/rooms.py)
+    room = room_of(request)
+    if not rooms.ask_ok(room, action, data.get("entity")):
+        return ok(result={"ok": False, "error": "refused"})
+    return ok(result=rooms.answer(room, action, await HA.answer(action, data.get("entity"), data.get("value"))))
+
+
+@tv_or_paired
+async def h_ha_room(request):
+    """The TV's page hands over the room its account gave it ({room}: details.rooms[<account tv id>], or null for none).
+    A TV sets its own room only; a paired phone or this computer names the TV with "tv"."""
+    data = await body(request)
+    tv = tv_id_of(request)
+    if not tv:
+        want = str(data.get("tv") or "")
+        if want and (config.PAIRING_KEY or client_ip(request) is None) and any(c["id"] == want for c in config.TVS):
+            tv = want
+    if not tv or not HA.direct:
+        return ok(result={"ok": False, "error": "refused"})
+    return ok(result={"ok": True, "room": HA.direct.set_room(tv, data.get("room"))})
 
 
 @tv_or_paired
@@ -2947,7 +3766,163 @@ async def h_ha_save(request):
 
 @tv_or_paired
 async def h_ha_forget(request):
-    return ok(result=HA.forget())
+    HA_PHONE.stop()
+    return ok(result=await HA.disconnect())
+
+
+# ---------- Matter devices shared from Google Home, Apple Home, SmartThings or Alexa (bridge/matter.py, docs/MATTER.md)
+matter_clients = set()
+MATTER_WRITE_WAIT = 30   # seconds a page may take to read one event before it is let go (it reconnects)
+
+
+def _matter_event():
+    return "event: matter\ndata: " + json.dumps({"ok": True, **MATTER.answer()}) + "\n\n"
+
+
+def push_matter(_devices=None):
+    """Every page listening on /api/matter/events (behind the pairing rule, the same as the on-TV app's)
+    gets the new device list at once ("event: matter"). Never on /api/events, which has no such rule."""
+    payload = _matter_event()
+    for q in list(matter_clients):
+        while q.qsize() >= 20:   # a slow page: drop the oldest lists, the newest one says it all
+            q.get_nowait()
+        q.put_nowait(payload)
+
+
+MATTER = matter.Matter(config.DATA, config.CONFIG.get("matter"), on_change=push_matter)
+
+
+# ---------- AirPlay 2 speaker groups for the Speakers widget (bridge/airplay.py, lane C 28 Nov 2026) ----------
+# A Mac's Music app plays to several AirPlay 2 speakers in sync (home-hub's Whole House). The TV reads the speakers and
+# their volume, starts a group, stops it and sets each speaker's volume. Names only: never an address. Only the TV (or a
+# paired phone) may start or change anything, the same rule as Home Assistant's /api/ha.
+AIRPLAY = airplay.AirPlay(config.DATA, config.CONFIG.get("airplay"))
+
+
+async def h_airplay_get(request):
+    if AIRPLAY.enabled:
+        try:
+            await AIRPLAY.read_devices()
+        except Exception:
+            AIRPLAY.error = "music"
+    return ok(airplay=AIRPLAY.state())
+
+
+def _airplay_fail(e):
+    if isinstance(e, ValueError):
+        return ok(result={"ok": False, "error": "group" if str(e) == "group" else "speakers"})
+    if str(e) == "off":
+        return ok(result={"ok": False, "error": "off"})
+    log.warning("airplay: %s", e)
+    return ok(result={"ok": False, "error": "music"})
+
+
+@tv_or_paired
+async def h_airplay_play(request):
+    data = await body(request)
+    sp = data.get("speakers")
+    if sp is not None and (not isinstance(sp, list) or len(sp) > airplay.MAX_SPEAKERS):
+        raise ApiError(400, "speakers must be a list of up to 12 names", key="err_body_must_be_json_object")
+    try:
+        await AIRPLAY.activate(speakers=sp, group=data.get("group"))
+    except Exception as e:
+        return _airplay_fail(e)
+    return ok(result={"ok": True}, airplay=AIRPLAY.state())
+
+
+@tv_or_paired
+async def h_airplay_stop(request):
+    try:
+        await AIRPLAY.release()
+    except Exception as e:
+        return _airplay_fail(e)
+    return ok(result={"ok": True}, airplay=AIRPLAY.state())
+
+
+@tv_or_paired
+async def h_airplay_volume(request):
+    data = await body(request)
+    v = data.get("value")
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v <= 100:
+        raise ApiError(400, "value must be 0 to 100", key="err_body_must_be_json_object")
+    try:
+        await AIRPLAY.set_volume(data.get("name"), v)
+    except Exception as e:
+        return _airplay_fail(e)
+    return ok(result={"ok": True}, airplay=AIRPLAY.state())
+
+
+# ---------- AstralPool Connect 10 for the web TVs this computer runs (bridge/pool.py, lane C) ----------
+# The approval code is in .env (CONNECTMYPOOL_CODE), never in config.json and never sent to a TV: the TV gets the readings only.
+POOL = pool.Pool(config.CONFIG.get("pool"), os.environ.get("CONNECTMYPOOL_CODE"))
+
+
+@tv_or_paired
+async def h_pool(request):
+    data = await body(request)
+    if not POOL.enabled:
+        return ok(pool={"ok": False, "error": "computer_key"})
+    try:
+        if data.get("action") is not None:
+            await POOL.act(data.get("action"))
+        return ok(pool=await POOL.status())
+    except pool.PoolError as e:
+        return ok(pool={"ok": False, "error": e.code})
+
+
+@tv_or_paired
+async def h_matter_devices(request):
+    return ok(**MATTER.answer())
+
+
+@tv_or_paired
+async def h_matter_events(request):
+    headers = {"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    origin = request.headers.get("Origin")
+    if origin and is_allowed_origin(request, origin):
+        headers.update({"Access-Control-Allow-Origin": origin, "Vary": "Origin"})
+    resp = web.StreamResponse(headers=headers)
+    await resp.prepare(request)
+    q = asyncio.Queue()
+    matter_clients.add(q)
+    try:
+        await asyncio.wait_for(resp.write(_matter_event().encode()), MATTER_WRITE_WAIT)
+        while True:
+            try:
+                msg = await asyncio.wait_for(q.get(), timeout=20)
+            except asyncio.TimeoutError:
+                msg = ": keepalive\n\n"
+            await asyncio.wait_for(resp.write(msg.encode()), MATTER_WRITE_WAIT)
+    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, asyncio.CancelledError, asyncio.TimeoutError):
+        pass   # gone, or stuck for 30 seconds: the same, the page reconnects
+    finally:
+        matter_clients.discard(q)
+    return resp
+
+
+@tv_or_paired
+async def h_matter_commission(request):
+    data = await body(request)
+    r = await MATTER.commission(data.get("code"), data.get("address"))
+    return web.json_response(r, status=200 if r.get("ok") else 400)
+
+
+@tv_or_paired
+async def h_matter_command(request):
+    data = await body(request)
+    return web.json_response(await MATTER.command(data.get("id"), data.get("action"), data.get("value")))
+
+
+@tv_or_paired
+async def h_matter_remove(request):
+    data = await body(request)
+    return web.json_response(await MATTER.remove(data.get("id")))
+
+
+@tv_or_paired
+async def h_matter_rename(request):
+    data = await body(request)
+    return web.json_response(MATTER.rename(data.get("id"), data.get("name")))
 
 
 async def h_sleep_get(request):
@@ -3271,10 +4246,82 @@ async def h_music(request):
     return ok(music=await music_now())
 
 
-async def h_music_queue(request):
-    """The Up next widget: the next songs on the Spotify account (bridge/spotify_now.py), or queue None
-    when Spotify is not connected here. TVs do not share any app's queue, so Spotify is the only source."""
-    return ok(configured=spotify_now.status()["connected"], queue=await spotify_now.queue())
+# ---------- Spotify local media session integration ----------
+SPOTIFY_PACKAGES = {"com.spotify.tv.android", "com.spotify.music"}
+
+
+async def spotify_session_now():
+    """Spotify media session state, read via dumpsys media_session."""
+    if not (tv.connected and tv.is_on and await tv.adb_ready()):
+        return {"available": False, "state": "stopped"}
+    try:
+        out = await tv.adb("shell", "cat /proc/uptime; dumpsys media_session", timeout=8)
+    except Exception:
+        return {"available": False, "state": "stopped"}
+    found = [x for x in _sessions(out) if x.get("package") in SPOTIFY_PACKAGES and x.get("title")]
+    if not found:
+        return {"available": False, "state": "stopped"}
+    pick = next((x for x in found if x.get("state") == "PLAYING"), found[0])
+    key = ((pick.get("subtitle") or "").lower(), pick["title"].lower())
+    if key not in music_art and key not in music_art_pending:
+        music_art_pending.add(key)
+        asyncio.ensure_future(_music_artwork(pick.get("subtitle"), pick["title"]))
+    return {
+        "available": True,
+        "package": pick.get("package"),
+        "title": pick.get("title", ""),
+        "artist": pick.get("subtitle", ""),
+        "album": pick.get("album", ""),
+        "duration": pick.get("duration", 0),
+        "state": STATES.get(pick.get("state"), "stopped"),
+        "position": pick.get("position", 0),
+        "last_update": pick.get("updated", 0),
+        "speed": pick.get("speed", 0.0),
+        "actions": pick.get("actions", 0),
+        "art": music_art.get(key) or None,
+    }
+
+
+async def h_spotify_now(request):
+    return ok(spotify=await spotify_session_now())
+
+
+async def h_spotify_control(request):
+    data = await body(request)
+    action = data.get("action")
+    # a number, a list or nothing is the caller's mistake: 400, never a 500. (Before 0.13.12 these paths called
+    # an undefined bad(), so every refusal here came back as a 500.)
+    if not isinstance(action, str):
+        raise ApiError(400, "unknown key: %s" % str(action)[:40], key="err_unknown_key", vars={"key": str(action)[:40]})
+    action = action.lower()
+    cmd_map = {
+        "play": "play",
+        "pause": "pause",
+        "play_pause": "play-pause",
+        "next": "next",
+        "previous": "previous",
+        "rewind": "rewind",
+        "fast_forward": "fast-forward",
+    }
+    cmd_key = cmd_map.get(action)
+    if not cmd_key:
+        raise ApiError(400, "unknown key: %s" % action[:40], key="err_unknown_key", vars={"key": action[:40]})
+    if not (tv.connected and tv.is_on and await tv.adb_ready()):
+        raise ApiError(503, "TV not connected over ADB", key="err_tv_not_connected")
+    try:
+        await tv.adb("shell", "cmd", "media_session", "dispatch", cmd_key, timeout=5)
+    except Exception:
+        key_map = {
+            "play": "KEYCODE_MEDIA_PLAY",
+            "pause": "KEYCODE_MEDIA_PAUSE",
+            "play_pause": "KEYCODE_MEDIA_PLAY_PAUSE",
+            "next": "KEYCODE_MEDIA_NEXT",
+            "previous": "KEYCODE_MEDIA_PREVIOUS",
+            "rewind": "KEYCODE_MEDIA_REWIND",
+            "fast_forward": "KEYCODE_MEDIA_FAST_FORWARD",
+        }
+        await tv.adb("shell", "input", "keyevent", key_map[action], timeout=5)   # every cmd_map action has one
+    return ok(success=True)
 
 
 # ---------- Spotify's now playing for the whole account (bridge/spotify_now.py, optional) ----------
@@ -3698,6 +4745,9 @@ def _sessions(out):
                 cur[key] = int(m.group(1)) if m else None
             m = re.search(r"speed=([-\d.]+)", line)
             cur["speed"] = float(m.group(1)) if m else 0.0
+            m = re.search(r"actions=(\d+)", line)
+            if m:
+                cur["actions"] = int(m.group(1))
             pos = cur.get("position")
             if pos is not None and pos >= 0:
                 if uptime_ms and cur.get("updated") and cur.get("state") == "PLAYING" and cur.get("speed", 0.0) > 0:
@@ -4488,7 +5538,7 @@ async def keep_disabled_loop():
 
 
 def _maybe_refresh_installed():
-    if tv.adb_ok and installed["packages"] is None:
+    if tv.adb_ok and not installed["checked"]:
         asyncio.ensure_future(installed_packages(wait=False))
 
 
@@ -5161,9 +6211,16 @@ def make_app():
     r.add_get("/api/say", h_say)
     r.add_post("/api/say/message", h_say_message)
     r.add_post("/api/say/design", h_say_design)
+    r.add_post("/api/say/scene", h_say_scene)
+    r.add_get("/api/popups", h_popups_get)
+    r.add_post("/api/popups", h_popups_set)
     r.add_get("/api/tizen/next", h_tizen_next)
     r.add_post("/api/tizen/answer", h_tizen_answer)
+    r.add_get("/api/tizen/icon", h_tizen_icon)
     r.add_get("/api/webos/apps", h_webos_apps)
+    r.add_get("/api/webos/icon/{id}", h_webos_icon)
+    r.add_get("/api/lg/controls", h_lg_controls_get)
+    r.add_post("/api/lg/controls", h_lg_controls_set)
     r.add_get("/api/roku/apps", h_roku_apps)
     r.add_get("/api/roku/icon/{id}", h_roku_icon)
     r.add_get("/api/vega/keys", h_vega_keys)
@@ -5202,6 +6259,7 @@ def make_app():
     r.add_get("/api/weather", h_weather)
     r.add_get("/api/webdata", h_webdata)
     r.add_get("/api/custom-cards", h_custom_cards)
+    r.add_get("/api/trending", h_trending)
     r.add_get("/api/config", h_config)
     r.add_post("/api/home-apps", h_home_apps)
     r.add_get("/api/app-order", h_app_order_get)
@@ -5215,15 +6273,44 @@ def make_app():
     r.add_post("/api/ha/check", h_ha_check)
     r.add_post("/api/ha/save", h_ha_save)
     r.add_post("/api/ha/forget", h_ha_forget)
+    r.add_post("/api/ha/room", h_ha_room)
+    r.add_post("/api/ha/phone", h_ha_phone)
+    HA_PHONE.routes(r)
     r.add_post("/api/ha/direct", h_direct)
+    r.add_get("/api/matter/devices", h_matter_devices)
+    r.add_get("/api/matter/events", h_matter_events)
+    r.add_post("/api/matter/commission", h_matter_commission)
+    r.add_post("/api/matter/command", h_matter_command)
+    r.add_post("/api/matter/remove", h_matter_remove)
+    r.add_post("/api/matter/rename", h_matter_rename)
+    r.add_get("/api/airplay", h_airplay_get)
+    r.add_post("/api/airplay/play", h_airplay_play)
+    r.add_post("/api/airplay/stop", h_airplay_stop)
+    r.add_post("/api/airplay/volume", h_airplay_volume)
+    r.add_post("/api/pool", h_pool)
     r.add_get("/api/settings", h_settings_get)
     r.add_post("/api/settings", h_settings_set)
+    # the phone's Home settings page (phonepage.py) and the TV home's side of it
+    r.add_post("/api/pair/start", h_pair_start)
+    r.add_get("/api/phone-link", h_phone_link)
+    r.add_get("/api/athome", h_athome_get)
+    r.add_post("/api/athome", h_athome_set)
+    r.add_get("/api/phone/inbox", h_phone_inbox)
+    r.add_post("/api/phone/view", h_phone_view)
+    r.add_post("/api/phone/done", h_phone_done)
+    r.add_post("/api/photos", h_photos_add)
+    r.add_post("/api/photos/remove", h_photos_remove)
+    r.add_get("/api/photo/{name}", h_photo_get)
+    r.add_get("/setup", h_setup_page)
+    r.add_get("/setup/", h_setup_page)
+    r.add_get("/ontv/shim.js", h_setup_shim)
     r.add_get("/api/continue", h_continue)
     r.add_get("/api/music", h_music)
-    r.add_get("/api/music/queue", h_music_queue)
     r.add_get("/api/spotify/login", h_spotify_login)
     r.add_get("/api/spotify/callback", h_spotify_callback)
     r.add_get("/api/spotify/status", h_spotify_status)
+    r.add_get("/api/spotify/now_playing", h_spotify_now)
+    r.add_post("/api/spotify/control", h_spotify_control)
     r.add_post("/api/continue/open", h_continue_open)
     r.add_post("/api/continue/hide", h_continue_hide)
     r.add_get("/api/plex/art", h_plex_art)
@@ -5279,8 +6366,12 @@ def make_app():
             if t.paired:
                 app["loops"] += [for_tv(tv_id, keep_disabled_loop), for_tv(tv_id, media_watch_loop)]
         app["bonjour"] = await advertise_for_appletv()
+        await MATTER.start()
+        await AIRPLAY.start()
 
     async def on_cleanup(_):
+        await MATTER.stop()
+        await AIRPLAY.stop()
         if finder._session and not finder._session.closed:
             await finder._session.close()
         if app.get("bonjour"):

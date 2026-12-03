@@ -6,8 +6,9 @@ Every couch-tv guide in one place, grouped by what you want to do.
 
 | Guide | What it is for |
 |---|---|
+| [START-HERE.md](START-HERE.md) | First time? One step at a time for Google TV with a phone, Android TV with a phone, and Samsung with a computer |
 | [SETUP.md](SETUP.md) | Every setup step, from developer mode to the TV home, and how to undo it |
-| [Setup site](https://couchtv.sites.underseage.studio) | Set it up the easy way, from your phone, with the free Setup app or with your AI agent. It also checks whether your TV will work |
+| [Get it on your TV](https://couchtv.joshuaseage.com/get/) | Set it up the easy way: the TV remote and your phone, the free Setup app, or your AI agent. It also checks whether your TV will work |
 | [README](../README.md) | The front page: what couch-tv is and the three options |
 | [AGENTS.md](../AGENTS.md) | Instructions for the AI agent setting couch-tv up for someone who is not technical |
 | [PLATFORMS.md](PLATFORMS.md) | What works on each kind of TV, in full |
@@ -23,6 +24,8 @@ Every couch-tv guide in one place, grouped by what you want to do.
 |---|---|
 | [TV-HOME.md](TV-HOME.md) | Every feature of the TV home and the Home settings |
 | [MAKE-A-SCENE.md](MAKE-A-SCENE.md) | Make your own home scene, with its own glass clock, from any picture |
+| [EDITOR-READY.md](EDITOR-READY.md) | Designing with your own AI: the rules a design meets to be sold or kept in your account, and every widget the editor has |
+| [OWN-WIDGETS.md](OWN-WIDGETS.md) | Make a widget of your own for your TV, and submit it so it can be sold |
 | [REMOTE.md](REMOTE.md) | The phone remote: how it is hosted and how to install it |
 | [REMOTES.md](REMOTES.md) | TV remotes, game controllers and keyboards: which keys do what |
 | [ASK-PROVIDERS.md](ASK-PROVIDERS.md) | Which AI services on-TV mode can use to answer "put on Bluey", and how to set one up |

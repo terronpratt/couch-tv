@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.join(ROOT, "bridge"))
 
 import apps  # noqa: E402
 import config  # noqa: E402
+import languages  # noqa: E402  (lg/languages.py)
 
 WEB = os.path.join(ROOT, "tv-home", "web")
 LOGOS = os.path.join(ROOT, "remote", "src", "app-logos")
@@ -433,11 +434,14 @@ def main():
     stage = os.path.join(OUT, "app")
     if os.path.isdir(stage):
         shutil.rmtree(stage)
-    skip = ["mock.js", ".*"]
+    skip = ["mock.js", ".*", "*.bak*"]   # *.bak*: hand-made backups of deployed files stay off the TV
     if (config.HOME or {}).get("hi_res") is False:
         skip.append("*@2x.*")    # home.hi_res false: the 4K copies are never shown, so leave them out
     shutil.copytree(WEB, stage, ignore=web_ignore(*skip))
+    languages.trim(stage, config.CONFIG.get("home"))   # home.lg_languages: only those languages' words
     for name in os.listdir(os.path.join(HERE, "app")):
+        if ".bak" in name:
+            continue
         shutil.copy(os.path.join(HERE, "app", name), stage)
     os.makedirs(os.path.join(stage, "logos"))
     logos = set()
@@ -469,6 +473,8 @@ def main():
         raise SystemExit("tv-home/web/index.html no longer loads config.js; update lg/build.py")
     html = html.replace(tag, '<script src="settings.js"></script>\n<script src="webos-apps.js"></script>\n'
                              '<script src="webos.js"></script>\n' + tag)
+    # the loading screen covers the ~4 s before the home first paints on a real LG (OLED B5)
+    html = html.replace("<body>", '<body>\n<script src="loader.js"></script>', 1)
     with open(index, "w") as f:
         f.write(html)
 

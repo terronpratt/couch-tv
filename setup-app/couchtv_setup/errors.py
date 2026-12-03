@@ -18,10 +18,10 @@ import urllib.error
 LOCAL_NETWORK_CODE = "local_network_blocked"
 
 MAC_BLOCKED = ("Your Mac blocked this app from finding the TV. Open System Settings, Privacy and Security, "
-               "Local Network, switch on couch-tv Setup, then press Look again.")
+               "Local Network, switch on Couch TV Setup, then press Look again.")
 WINDOWS_BLOCKED = ("Windows blocked this app from finding the TV. Open Windows Security, Firewall and network "
-                   "protection, Allow an app through firewall, tick Private for couch-tv Setup, then press Look again.")
-OTHER_BLOCKED = ("This computer blocked this app from finding the TV. Allow couch-tv Setup on your home network "
+                   "protection, Allow an app through firewall, tick Private for Couch TV Setup, then press Look again.")
+OTHER_BLOCKED = ("This computer blocked this app from finding the TV. Allow Couch TV Setup on your home network "
                  "in this computer's firewall settings, then press Look again.")
 
 # "No route to host" and "Operation not permitted": what a blocked send to the home network gives.
@@ -29,7 +29,11 @@ BLOCK_ERRNOS = {errno.EHOSTUNREACH, errno.EPERM}
 if sys.platform == "win32":
     BLOCK_ERRNOS |= {10013, 10065}    # WSAEACCES, WSAEHOSTUNREACH
 
-FALLBACK = "That step did not work. Try it again. If it keeps happening, press Close setup and open the app again."
+# A TV asleep in standby is the usual reason it cannot be found or stops answering: many (a TCL on 24 and 28 Nov
+# 2026, twice) switch their Wi-Fi off then and may come back on a new address. Setup finds it again by name.
+ASLEEP = ("We can't reach your TV. It may be asleep. Turn it on with the TV remote, wait until you see its home "
+          "screen, check it is on the same Wi-Fi as this computer, then press Find my TV again.")
+FALLBACK ="That step did not work. Try it again. If it keeps happening, press Close setup and open the app again."
 
 
 def _platform():
@@ -111,8 +115,10 @@ def explain(exc, dest=None, platform=None, default_route=None):
     e = root(exc)
     no = getattr(e, "errno", None)
     if isinstance(e, (socket.timeout, TimeoutError)) or no == errno.ETIMEDOUT:
-        msg, code = ("The TV did not answer in time. Check it is switched on and on the same Wi-Fi as this "
-                     "computer, then try again."), "timeout"
+        dest = dest or getattr(e, "dest", None)
+        web = isinstance(exc, urllib.error.URLError) or (dest is not None and not _home_or_multicast(dest))
+        msg, code = ("The internet did not answer in time. Check this computer is online, then try again." if web
+                     else ASLEEP), "timeout"
     elif isinstance(e, ConnectionRefusedError) or no == errno.ECONNREFUSED:
         msg, code = ("The TV turned this computer away. Check the switch on the TV is still on (see the steps "
                      "above), then try again."), "refused"
@@ -132,7 +138,7 @@ def explain(exc, dest=None, platform=None, default_route=None):
     elif isinstance(e, ssl.SSLError):
         msg, code = "The TV would not open a private connection with this computer. Try again.", "secure"
     elif isinstance(e, PermissionError) or no in (errno.EACCES, errno.EROFS):
-        msg, code = ("couch-tv Setup could not save its own files on this computer. Check there is free space, "
+        msg, code = ("Couch TV Setup could not save its own files on this computer. Check there is free space, "
                      "then try again."), "files"
     elif no == errno.ENOSPC or isinstance(e, MemoryError):
         msg, code = "This computer is out of space. Free some up, then try again.", "no_space_here"

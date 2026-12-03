@@ -78,6 +78,8 @@ APPS = [
      "jw": [], "deeplink": "app"},
     {"id": "spotify", "name": "Spotify", "package": "com.spotify.tv.android", "colour": "#1DB954",
      "jw": [], "deeplink": "app"},
+    {"id": "apple-music", "name": "Apple Music", "package": "com.apple.android.music", "colour": "#FA2D48",
+     "jw": [], "deeplink": "app"},
     {"id": "audible", "name": "Audible", "package": "com.audible.application.firetv", "colour": "#F8991D",
      "jw": [], "deeplink": "app"},
     {"id": "moonlight", "name": "Moonlight", "package": "com.limelight", "colour": "#2A2A2A",
@@ -97,9 +99,11 @@ APPS = [
 # app lists, not installed on the test TV). Ids can change between TV years: the bridge asks the
 # TV which ones it has and only uses those.
 TIZEN = {
-    "netflix": {"ids": ["3201907018807", "11101200001"], "app": "org.tizen.netflix-app"},
+    # RN1MCdNq8t.Netflix and evKhCgZelL.AmazonIgnitionLauncher2: as a 2016 Samsung (UN40KU6290,
+    # Tizen 2.4, US) lists Netflix and Amazon Video, November 2026.
+    "netflix": {"ids": ["3201907018807", "11101200001", "RN1MCdNq8t.Netflix"], "app": "org.tizen.netflix-app"},
     "youtube": {"ids": ["111299001912"], "app": "9Ur5IzDKqV.TizenYouTube"},
-    "prime-video": {"ids": ["3201910019365", "3201512006785"], "app": "org.tizen.primevideo"},
+    "prime-video": {"ids": ["3201910019365", "3201512006785", "evKhCgZelL.AmazonIgnitionLauncher2"], "app": "org.tizen.primevideo"},
     "disney-plus": {"ids": ["3201901017640", "3202009021709", "3202204027038"], "app": "MCmYXNxgcu.DisneyPlus"},
     "apple-tv": {"ids": ["3201807016597"], "app": "com.samsung.tv.aria-video"},
     "stan": {"ids": ["3201606009798"], "app": "73iTZRTc34.Stan"},
@@ -119,6 +123,8 @@ TIZEN = {
     "hbo-max": {"ids": ["3202301029760", "3201601007230"], "app": "5b8c3eb16b.BeamCTVDev"},
     "twitch": {"ids": ["3202203026841"], "app": "Jz7aUrV2Q4.Twitch"},
     "spotify": {"ids": ["3201606009684"], "app": "rJeHak5zRg.Spotify"},
+    # As a 2025 QN90F (Tizen 9.0, India) lists it, November 2026: Apple Music is a system app there.
+    "apple-music": {"ids": ["3201908019041"], "app": "org.tizen.apple.apple-music"},
 }
 
 # LG (webOS) app ids, for a TV with "kind": "lg" (bridge/lg.py, docs/LG.md). From public lists, not
