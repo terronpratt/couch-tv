@@ -1,0 +1,37 @@
+// Gradle init script for the Build workflow only (.github/workflows/build.yml copies it into the runner's
+// ~/.gradle/init.d). Nothing on a computer at home reads it, so local builds keep the project's own repositories.
+//
+// repo.maven.apache.org and repo1.maven.org answer 429 (Too Many Requests) to GitHub's runners on busy days.
+// Google's mirror of Maven Central serves the same files, so in CI it is asked first on all three paths:
+//   - plugins and their dependencies (pluginManagement; plugins.gradle.org redirects Maven Central files to
+//     repo.maven.apache.org, so the portal alone does not avoid it),
+//   - each project's buildscript classpath,
+//   - the apps' own dependencies (dependencyResolutionManagement),
+// and Robolectric's own downloader, which fetches android-all-instrumented outside Gradle, is pointed at it too.
+
+def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+def mirrorFirst = { repos ->
+    def m = repos.maven { url = mirror; name = "MavenCentralMirror" }
+    repos.remove(m)
+    repos.add(0, m)
+}
+
+settingsEvaluated { s ->
+    mirrorFirst(s.pluginManagement.repositories)
+    mirrorFirst(s.dependencyResolutionManagement.repositories)
+}
+
+allprojects { p ->
+    mirrorFirst(p.buildscript.repositories)
+    p.tasks.withType(Test).configureEach { t ->
+        // Read by Robolectric 4.14.1's MavenRoboSettings in the test JVM (default https://repo1.maven.org/maven2).
+        t.systemProperty "robolectric.dependency.repo.url", mirror
+        // Robolectric logs each download ("Transferring <url>") only with logging on. Gradle hides test output,
+        // so print just those lines: the log then shows where the android-all jar came from.
+        t.systemProperty "robolectric.logging.enabled", "true"
+        t.addTestOutputListener({ d, e ->
+            if (e.message.contains("Transferring ")) println("Robolectric: " + e.message.trim())
+        } as TestOutputListener)
+    }
+}

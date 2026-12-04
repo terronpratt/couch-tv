@@ -53,6 +53,25 @@ jobs:
             echo "COUCHTV_KEYSTORE=$RUNNER_TEMP/ci.keystore" >> "$GITHUB_ENV"
           fi
 
+      - name: Maven Central mirror for this runner
+        # repo.maven.apache.org and repo1.maven.org answer 429 (too many requests) to GitHub's runners on busy
+        # days. Google's mirror of Maven Central serves the same files. The init script puts it first for
+        # plugins, buildscripts and dependencies in every Gradle build of this job, and points Robolectric's
+        # own downloader at it. Only this CI job uses it (an init script in the runner's home), the project's
+        # own repositories are unchanged.
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cp .github/ci/central-mirror.gradle "$HOME/.gradle/init.d/central-mirror.gradle"
+
+      - name: Where the plugin classpath comes from (log only)
+        # Resolves the TV home's plugin classpath (the Android Gradle Plugin and its dependencies) and lists
+        # which hosts Gradle asked. The build below reuses what this downloaded. Never fails the job.
+        run: |
+          tv-home/android/gradlew -p tv-home/android --no-daemon buildEnvironment --debug 2>&1 \
+            | grep -o 'Performing HTTP [A-Z]*: https://[^ ]*' > "$RUNNER_TEMP/plugin-gets.txt" || true
+          echo "Requests per host:"; cut -d/ -f3 "$RUNNER_TEMP/plugin-gets.txt" | sort | uniq -c || true
+          grep -E 'jdom2|commons-codec|kotlin-reflect' "$RUNNER_TEMP/plugin-gets.txt" | head -6 || true
+
       - name: Build the TV apps
         run: sh scripts/build-apk.sh
 
@@ -63,20 +82,6 @@ jobs:
           path: ~/.gradle/caches
           key: gradle-${{ runner.os }}-${{ hashFiles('on-tv/android/**/*.kts', 'on-tv/android/gradle/**', 'tv-home/android/**/*.kts') }}
           restore-keys: gradle-${{ runner.os }}-
-
-      - name: Maven Central mirror for this runner
-        # repo.maven.apache.org answers 429 (too many requests) to GitHub's runners, and the Robolectric
-        # native runtime jar (nativeruntime-dist-compat) is the one it refused. Google's mirror of Maven
-        # Central serves the same files; Gradle checks it first. Only this CI job uses it (an init script
-        # in the runner's home), the project's own repositories are unchanged.
-        run: |
-          mkdir -p "$HOME/.gradle/init.d"
-          printf '%s\n' \
-            'settingsEvaluated { s ->' \
-            '  def repos = s.dependencyResolutionManagement.repositories' \
-            '  def m = repos.maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }' \
-            '  repos.remove(m); repos.add(0, m)' \
-            '}' | tee "$HOME/.gradle/init.d/central-mirror.gradle"
 
       - name: On-TV app unit tests
         run: tv-home/android/gradlew -p on-tv/android --no-daemon testDebugUnitTest
